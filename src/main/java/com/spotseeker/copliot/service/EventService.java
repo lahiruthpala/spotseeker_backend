@@ -4,6 +4,7 @@ import com.spotseeker.copliot.dto.*;
 import com.spotseeker.copliot.exception.ResourceNotFoundException;
 import com.spotseeker.copliot.model.*;
 import com.spotseeker.copliot.repository.*;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -16,7 +17,9 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
@@ -27,51 +30,32 @@ public class EventService {
     private final PartnerRepository partnerRepository;
     private final TicketRepository ticketRepository;
     private final S3FileService s3FileService;
+    private final SpotSeekerApiService spotSeekerApiService;
 
     @Transactional
-    public EventDetailDto createEvent(Long userId, EventCreateDto dto) {
+    public Map<String, Object> createEvent(Long userId, EventCreateDto dto) {
         Partner partner = partnerRepository.findByUserId(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Partner not found"));
 
-        Event event = new Event();
-        event.setPartner(partner);
-        event.setName(dto.getName());
-        event.setDate(LocalDate.parse(dto.getDate()));
-        event.setStartTime(LocalTime.parse(dto.getStartTime()));
-        event.setEndTime(LocalTime.parse(dto.getEndTime()));
-        event.setVenue(dto.getVenue());
-        event.setVenueType(Event.VenueType.valueOf(dto.getVenueType().toUpperCase()));
-        event.setEventType(Event.EventType.valueOf(dto.getEventType().toUpperCase()));
-        event.setEventCategory(Event.EventCategory.valueOf(dto.getEventCategory().toUpperCase()));
-        event.setDescription(dto.getDescription());
-        event.setTrailerVideoUrl(dto.getTrailerVideoUrl());
-        event.setGoogleMapUrl(dto.getGoogleMapUrl());
-        event.setInstagramUrl(dto.getInstagramUrl());
-        event.setFacebookUrl(dto.getFacebookUrl());
-        event.setKokoPaymentEnabled(dto.getKokoPaymentEnabled());
-        event.setStatus(Event.EventStatus.valueOf(dto.getStatus().toUpperCase()));
+        // Create event in external SpotSeeker API
+        Map<String, Object> response = spotSeekerApiService.createEvent(dto, userId);
 
-        if (dto.getTicketCounterStartTime() != null) {
-            event.setTicketCounterStartTime(LocalTime.parse(dto.getTicketCounterStartTime()));
-        }
+        return response;
+    }
 
-        // Upload flyer images
-        List<String> flyerUrls = new ArrayList<>();
-        if (dto.getFlyerImages() != null) {
-            for (MultipartFile file : dto.getFlyerImages()) {
-                FileUploadResponseDto upload = s3FileService.uploadFile(
-                        file,
-                        FileUpload.FileType.IMAGE,
-                        FileUpload.FilePurpose.EVENT_FLYER,
-                        userId
-                );
-                flyerUrls.add(upload.getUrl());
-            }
-        }
-        event.setFlyerImages(flyerUrls);
+    /**
+     * Create event by forwarding raw request to external API
+     * This bypasses local DTO validation and forwards all parameters directly
+     */
+    @Transactional
+    public Map<String, Object> createEventFromRequest(Long userId, HttpServletRequest request) {
+        Partner partner = partnerRepository.findByUserId(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Partner not found"));
 
-        event = eventRepository.save(event);
-        return mapToDetailDto(event);
+        // Forward the raw request to external SpotSeeker API
+        Map<String, Object> response = spotSeekerApiService.createEventFromRequest(userId, request);
+
+        return response;
     }
 
     public EventListResponseDto getEvents(Long userId, String status, Integer page, Integer limit) {

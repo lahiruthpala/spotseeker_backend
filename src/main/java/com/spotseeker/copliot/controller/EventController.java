@@ -2,6 +2,7 @@ package com.spotseeker.copliot.controller;
 
 import com.spotseeker.copliot.dto.*;
 import com.spotseeker.copliot.service.EventService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -19,11 +20,13 @@ public class EventController {
     private final EventService eventService;
 
     @PostMapping
-    public ResponseEntity<EventDetailDto> createEvent(
+    public ResponseEntity<Map<String, Object>> createEvent(
             Authentication authentication,
-            @Valid @ModelAttribute EventCreateDto dto) {
+            HttpServletRequest request) {
         Long userId = Long.parseLong(authentication.getName());
-        EventDetailDto event = eventService.createEvent(userId, dto);
+
+        // Forward the raw multipart request to the external API
+        Map<String, Object> event = eventService.createEventFromRequest(userId, request);
         return ResponseEntity.ok(event);
     }
 
@@ -70,4 +73,3 @@ public class EventController {
         return ResponseEntity.ok(response);
     }
 }
-
