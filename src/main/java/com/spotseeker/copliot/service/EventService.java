@@ -4,19 +4,15 @@ import com.spotseeker.copliot.dto.*;
 import com.spotseeker.copliot.exception.ResourceNotFoundException;
 import com.spotseeker.copliot.model.*;
 import com.spotseeker.copliot.repository.*;
-import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.multipart.MultipartFile;
 
-import java.time.LocalDate;
-import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
+import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,41 +20,18 @@ import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class EventService {
 
     private final EventRepository eventRepository;
     private final PartnerRepository partnerRepository;
-    private final TicketRepository ticketRepository;
     private final S3FileService s3FileService;
     private final SpotSeekerApiService spotSeekerApiService;
 
-    @Transactional
-    public Map<String, Object> createEvent(Long userId, EventCreateDto dto) {
-        Partner partner = partnerRepository.findByUserId(userId)
-                .orElseThrow(() -> new ResourceNotFoundException("Partner not found"));
-
-        // Create event in external SpotSeeker API
-        Map<String, Object> response = spotSeekerApiService.createEvent(dto, userId);
-
-        return response;
-    }
-
     /**
-     * Create event by forwarding raw request to external API
-     * This bypasses local DTO validation and forwards all parameters directly
+     * Get events for a partner (using external API structure)
      */
-    @Transactional
-    public Map<String, Object> createEventFromRequest(Long userId, HttpServletRequest request) {
-        Partner partner = partnerRepository.findByUserId(userId)
-                .orElseThrow(() -> new ResourceNotFoundException("Partner not found"));
-
-        // Forward the raw request to external SpotSeeker API
-        Map<String, Object> response = spotSeekerApiService.createEventFromRequest(userId, request);
-
-        return response;
-    }
-
-    public EventListResponseDto getEvents(Long userId, String status, Integer page, Integer limit) {
+    public Map<String, Object> getEvents(Long userId, String status, Integer page, Integer limit) {
         Partner partner = partnerRepository.findByUserId(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Partner not found"));
 
@@ -66,76 +39,40 @@ public class EventService {
         Page<Event> eventPage;
 
         if (status != null && !status.equals("all")) {
-            Event.EventStatus eventStatus = Event.EventStatus.valueOf(status.toUpperCase());
-            eventPage = eventRepository.findByPartnerAndStatus(partner, eventStatus, pageable);
+            eventPage = eventRepository.findByPartnerAndStatus(partner, status, pageable);
         } else {
             eventPage = eventRepository.findByPartner(partner, pageable);
         }
 
-        List<EventListResponseDto.EventSummaryDto> events = eventPage.getContent().stream()
-                .map(this::mapToSummaryDto)
+        List<Map<String, Object>> events = eventPage.getContent().stream()
+                .map(this::mapEventToResponse)
                 .collect(Collectors.toList());
 
-        return EventListResponseDto.builder()
-                .events(events)
-                .total(eventPage.getTotalElements())
-                .page(page != null ? page : 0)
-                .limit(limit != null ? limit : 10)
-                .build();
+        Map<String, Object> response = new HashMap<>();
+        response.put("events", events);
+        response.put("total", eventPage.getTotalElements());
+        response.put("page", page != null ? page : 0);
+        response.put("limit", limit != null ? limit : 10);
+        
+        return response;
     }
 
-    public EventDetailDto getEventById(Long userId, Long eventId) {
+    /**
+     * Get event by ID
+     */
+    public Map<String, Object> getEventById(Long userId, Long eventId) {
         Partner partner = partnerRepository.findByUserId(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Partner not found"));
 
         Event event = eventRepository.findByIdAndPartner(eventId, partner)
                 .orElseThrow(() -> new ResourceNotFoundException("Event not found"));
 
-        return mapToDetailDto(event);
+        return mapEventToResponse(event);
     }
 
-    @Transactional
-    public EventDetailDto updateEvent(Long userId, Long eventId, EventUpdateDto dto) {
-        Partner partner = partnerRepository.findByUserId(userId)
-                .orElseThrow(() -> new ResourceNotFoundException("Partner not found"));
-
-        Event event = eventRepository.findByIdAndPartner(eventId, partner)
-                .orElseThrow(() -> new ResourceNotFoundException("Event not found"));
-
-        if (dto.getName() != null) event.setName(dto.getName());
-        if (dto.getDate() != null) event.setDate(LocalDate.parse(dto.getDate()));
-        if (dto.getStartTime() != null) event.setStartTime(LocalTime.parse(dto.getStartTime()));
-        if (dto.getEndTime() != null) event.setEndTime(LocalTime.parse(dto.getEndTime()));
-        if (dto.getVenue() != null) event.setVenue(dto.getVenue());
-        if (dto.getVenueType() != null) event.setVenueType(Event.VenueType.valueOf(dto.getVenueType().toUpperCase()));
-        if (dto.getEventType() != null) event.setEventType(Event.EventType.valueOf(dto.getEventType().toUpperCase()));
-        if (dto.getEventCategory() != null) event.setEventCategory(Event.EventCategory.valueOf(dto.getEventCategory().toUpperCase()));
-        if (dto.getDescription() != null) event.setDescription(dto.getDescription());
-        if (dto.getTrailerVideoUrl() != null) event.setTrailerVideoUrl(dto.getTrailerVideoUrl());
-        if (dto.getGoogleMapUrl() != null) event.setGoogleMapUrl(dto.getGoogleMapUrl());
-        if (dto.getInstagramUrl() != null) event.setInstagramUrl(dto.getInstagramUrl());
-        if (dto.getFacebookUrl() != null) event.setFacebookUrl(dto.getFacebookUrl());
-        if (dto.getKokoPaymentEnabled() != null) event.setKokoPaymentEnabled(dto.getKokoPaymentEnabled());
-        if (dto.getStatus() != null) event.setStatus(Event.EventStatus.valueOf(dto.getStatus().toUpperCase()));
-
-        if (dto.getFlyerImages() != null && !dto.getFlyerImages().isEmpty()) {
-            List<String> flyerUrls = new ArrayList<>();
-            for (MultipartFile file : dto.getFlyerImages()) {
-                FileUploadResponseDto upload = s3FileService.uploadFile(
-                        file,
-                        FileUpload.FileType.IMAGE,
-                        FileUpload.FilePurpose.EVENT_FLYER,
-                        userId
-                );
-                flyerUrls.add(upload.getUrl());
-            }
-            event.setFlyerImages(flyerUrls);
-        }
-
-        event = eventRepository.save(event);
-        return mapToDetailDto(event);
-    }
-
+    /**
+     * Delete event
+     */
     @Transactional
     public void deleteEvent(Long userId, Long eventId) {
         Partner partner = partnerRepository.findByUserId(userId)
@@ -144,64 +81,236 @@ public class EventService {
         Event event = eventRepository.findByIdAndPartner(eventId, partner)
                 .orElseThrow(() -> new ResourceNotFoundException("Event not found"));
 
+        // If event is ACTIVE and has externalEventId, delete from external API
+        if ("active".equals(event.getStatus()) && event.getExternalEventId() != null) {
+            try {
+                spotSeekerApiService.deleteEvent(event.getExternalEventId());
+            } catch (Exception e) {
+                log.error("Failed to delete event from external API", e);
+            }
+        }
+
         eventRepository.delete(event);
     }
 
-    private EventListResponseDto.EventSummaryDto mapToSummaryDto(Event event) {
-        Long totalAttendees = ticketRepository.countByEventId(event.getId());
+    /**
+     * Create event from external API format
+     */
+    @Transactional
+    public Map<String, Object> createEventFromExternalFormat(Long userId, org.springframework.web.multipart.MultipartHttpServletRequest request) {
+        Partner partner = partnerRepository.findByUserId(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Partner not found"));
 
-        String statusType = switch (event.getStatus()) {
-            case APPROVED, ACTIVE -> "success";
-            case PENDING -> "warning";
-            case CANCELLED -> "error";
-            default -> "info";
-        };
+        // Parse all external API format parameters
+        String name = request.getParameter("name");
+        String description = request.getParameter("description");
+        String organizer = request.getParameter("organizer");
+        String manager = request.getParameter("manager");
+        String startDate = request.getParameter("start_date");
+        String endDate = request.getParameter("end_date");
+        String type = request.getParameter("type");
+        String subType = request.getParameter("sub_type");
+        String venue = request.getParameter("venue");
+        String trailerUrl = request.getParameter("trailer_url");
+        String featured = request.getParameter("featured");
+        String freeSeating = request.getParameter("free_seating");
+        String soldOutMsg = request.getParameter("sold_out_msg");
+        String handlingCost = request.getParameter("handling_cost");
+        String handlingCostPerc = request.getParameter("handling_cost_perc");
+        String currency = request.getParameter("currency");
+        String invitationFeature = request.getParameter("invitation_feature");
+        String invitationCount = request.getParameter("invitation_count");
+        String addonsFeature = request.getParameter("addons_feature");
+        String analyticsIds = request.getParameter("analytics_ids");
 
-        String category = switch (event.getStatus()) {
-            case ACTIVE, APPROVED -> "active";
-            case PENDING, DRAFT -> "pending";
-            default -> "inactive";
-        };
+        // Create Event entity with exact external API structure
+        Event event = new Event();
+        event.setPartner(partner);
+        event.setName(name);
+        event.setOrganizer(organizer);
+        event.setManager(manager);
+        event.setVenueId(venue);
+        event.setStartDate(startDate);
+        event.setEndDate(endDate);
+        event.setType(type);
+        event.setSubType(subType);
+        event.setDescription(description);
+        event.setJsonDesc(description);
+        event.setTrailerUrl(trailerUrl);
+        event.setFeatured(Boolean.parseBoolean(featured));
+        event.setFreeSeating(Boolean.parseBoolean(freeSeating));
+        event.setMessage(soldOutMsg);
+        event.setHandlingCost(handlingCost);
+        event.setHandlingCostPerc(Boolean.parseBoolean(handlingCostPerc));
+        event.setCurrency(currency != null ? currency : "LKR");
+        event.setInvitationFeature(Boolean.parseBoolean(invitationFeature));
+        event.setInvitationCount(invitationCount);
+        event.setAddonsFeature(Boolean.parseBoolean(addonsFeature));
+        event.setAnalyticsIds(analyticsIds);
+        event.setStatus("pending_approval");
 
-        return EventListResponseDto.EventSummaryDto.builder()
-                .id(event.getId().toString())
-                .name(event.getName())
-                .date(event.getDate().toString())
-                .startTime(event.getStartTime().toString())
-                .endTime(event.getEndTime().toString())
-                .venue(event.getVenue())
-                .imageUrl(event.getFlyerImages().isEmpty() ? null : event.getFlyerImages().get(0))
-                .status(event.getStatus().name().toLowerCase())
-                .statusType(statusType)
-                .category(category)
-                .totalAttendees(totalAttendees.intValue())
-                .totalRevenue(0.0) // TODO: Calculate from tickets
-                .build();
+        // Handle file uploads
+        log.info("Processing multipart request, file map: {}", request.getFileMap().keySet());
+
+        try {
+            // Handle banner_img
+            org.springframework.web.multipart.MultipartFile bannerImg = request.getFile("banner_img");
+            if (bannerImg != null && !bannerImg.isEmpty()) {
+                log.info("Uploading banner_img: {} (size: {} bytes)", bannerImg.getOriginalFilename(), bannerImg.getSize());
+                FileUploadResponseDto upload = s3FileService.uploadFile(
+                        bannerImg,
+                        FileUpload.FileType.IMAGE,
+                        FileUpload.FilePurpose.EVENT_FLYER,
+                        userId
+                );
+                event.setBannerImg(upload.getUrl());
+                log.info("Banner image uploaded to: {}", upload.getUrl());
+            } else {
+                log.warn("banner_img is null or empty");
+            }
+
+            // Handle thumbnail_img
+            org.springframework.web.multipart.MultipartFile thumbnailImg = request.getFile("thumbnail_img");
+            if (thumbnailImg != null && !thumbnailImg.isEmpty()) {
+                log.info("Uploading thumbnail_img: {} (size: {} bytes)", thumbnailImg.getOriginalFilename(), thumbnailImg.getSize());
+                FileUploadResponseDto upload = s3FileService.uploadFile(
+                        thumbnailImg,
+                        FileUpload.FileType.IMAGE,
+                        FileUpload.FilePurpose.EVENT_FLYER,
+                        userId
+                );
+                event.setThumbnailImg(upload.getUrl());
+                log.info("Thumbnail image uploaded to: {}", upload.getUrl());
+            } else {
+                log.warn("thumbnail_img is null or empty");
+            }
+        } catch (Exception e) {
+            log.error("Error uploading images", e);
+            // Continue without images - don't fail the entire request
+        }
+
+        event = eventRepository.save(event);
+        
+        Map<String, Object> response = new HashMap<>();
+        response.put("success", true);
+        response.put("message", "Event created successfully");
+        response.put("event", mapEventToResponse(event));
+        
+        return response;
     }
 
-    private EventDetailDto mapToDetailDto(Event event) {
-        return EventDetailDto.builder()
-                .id(event.getId().toString())
-                .name(event.getName())
-                .date(event.getDate().toString())
-                .startTime(event.getStartTime().toString())
-                .endTime(event.getEndTime().toString())
-                .venue(event.getVenue())
-                .venueType(event.getVenueType().name().toLowerCase())
-                .eventType(event.getEventType().name().toLowerCase())
-                .eventCategory(event.getEventCategory().name().toLowerCase())
-                .description(event.getDescription())
-                .trailerVideoUrl(event.getTrailerVideoUrl())
-                .googleMapUrl(event.getGoogleMapUrl())
-                .instagramUrl(event.getInstagramUrl())
-                .facebookUrl(event.getFacebookUrl())
-                .flyerImages(event.getFlyerImages())
-                .ticketCounterStartTime(event.getTicketCounterStartTime() != null ? event.getTicketCounterStartTime().toString() : null)
-                .kokoPaymentEnabled(event.getKokoPaymentEnabled())
-                .status(event.getStatus().name().toLowerCase())
-                .createdBy(event.getPartner().getOrganizationName())
-                .createdAt(event.getCreatedAt().toString())
-                .updatedAt(event.getUpdatedAt().toString())
-                .build();
+    /**
+     * Sync approved event to external API
+     */
+    @Transactional
+    public void syncEventToExternalApi(Long eventId) {
+        Event event = eventRepository.findById(eventId)
+                .orElseThrow(() -> new ResourceNotFoundException("Event not found"));
+
+        if (!"active".equals(event.getStatus())) {
+            throw new IllegalStateException("Only ACTIVE events can be synced to external API");
+        }
+
+        Map<String, Object> response = spotSeekerApiService.createEventInExternalApi(event);
+
+        if (response.containsKey("id")) {
+            event.setExternalEventId(response.get("id").toString());
+            eventRepository.save(event);
+        }
+    }
+
+    /**
+     * Admin reviews event with field-level approvals
+     */
+    @Transactional
+    public Map<String, Object> reviewEvent(Long eventId, EventFieldApprovalDto approvalDto, Long adminId) {
+        Event event = eventRepository.findById(eventId)
+                .orElseThrow(() -> new ResourceNotFoundException("Event not found"));
+
+        // Set field approvals
+        if (approvalDto.getNameApproved() != null) event.setNameApproved(approvalDto.getNameApproved());
+        if (approvalDto.getOrganizerApproved() != null) event.setOrganizerApproved(approvalDto.getOrganizerApproved());
+        if (approvalDto.getVenueApproved() != null) event.setVenueApproved(approvalDto.getVenueApproved());
+        if (approvalDto.getDateApproved() != null) event.setDateApproved(approvalDto.getDateApproved());
+        if (approvalDto.getTypeApproved() != null) event.setTypeApproved(approvalDto.getTypeApproved());
+        if (approvalDto.getSubTypeApproved() != null) event.setSubTypeApproved(approvalDto.getSubTypeApproved());
+        if (approvalDto.getDescriptionApproved() != null) event.setDescriptionApproved(approvalDto.getDescriptionApproved());
+        if (approvalDto.getBannerImgApproved() != null) event.setBannerImgApproved(approvalDto.getBannerImgApproved());
+        if (approvalDto.getThumbnailImgApproved() != null) event.setThumbnailImgApproved(approvalDto.getThumbnailImgApproved());
+        if (approvalDto.getTrailerUrlApproved() != null) event.setTrailerUrlApproved(approvalDto.getTrailerUrlApproved());
+
+        event.setReviewedAt(LocalDateTime.now());
+        event.setReviewedBy(adminId);
+
+        // Check if all required fields are approved
+        if (event.areAllFieldsApproved()) {
+            event.setStatus("active");
+            try {
+                syncEventToExternalApi(eventId);
+            } catch (Exception e) {
+                log.error("Failed to sync event to external API", e);
+            }
+        } else {
+            event.setStatus("requires_changes");
+        }
+
+        event = eventRepository.save(event);
+        
+        Map<String, Object> response = new HashMap<>();
+        response.put("success", true);
+        response.put("message", event.getStatus().equals("active") 
+                ? "Event approved and synced to external API successfully"
+                : "Event marked as requires changes");
+        response.put("event", mapEventToResponse(event));
+        return response;
+    }
+
+    /**
+     * Mark event as inactive
+     */
+    @Transactional
+    public void markEventAsInactive(Long eventId) {
+        Event event = eventRepository.findById(eventId)
+                .orElseThrow(() -> new ResourceNotFoundException("Event not found"));
+        event.setStatus("inactive");
+        eventRepository.save(event);
+    }
+
+    /**
+     * Map Event entity to response map
+     */
+    private Map<String, Object> mapEventToResponse(Event event) {
+        Map<String, Object> response = new HashMap<>();
+        response.put("id", event.getId());
+        response.put("name", event.getName());
+        response.put("organizer", event.getOrganizer());
+        response.put("manager", event.getManager());
+        response.put("venue_id", event.getVenueId());
+        response.put("start_date", event.getStartDate());
+        response.put("end_date", event.getEndDate());
+        response.put("status", event.getStatus());
+        response.put("type", event.getType());
+        response.put("sub_type", event.getSubType());
+        response.put("banner_img", event.getBannerImg());
+        response.put("thumbnail_img", event.getThumbnailImg());
+        response.put("description", event.getDescription());
+        response.put("featured", event.getFeatured());
+        response.put("free_seating", event.getFreeSeating());
+        response.put("trailer_url", event.getTrailerUrl());
+        response.put("currency", event.getCurrency());
+        response.put("handling_cost", event.getHandlingCost());
+        response.put("handling_cost_perc", event.getHandlingCostPerc());
+        response.put("message", event.getMessage());
+        response.put("uid", event.getUid());
+        response.put("json_desc", event.getJsonDesc());
+        response.put("invitation_feature", event.getInvitationFeature());
+        response.put("invitation_count", event.getInvitationCount());
+        response.put("addons_feature", event.getAddonsFeature());
+        response.put("analytics_ids", event.getAnalyticsIds());
+        response.put("external_event_id", event.getExternalEventId());
+        response.put("created_at", event.getCreatedAt());
+        response.put("updated_at", event.getUpdatedAt());
+        response.put("deleted_at", event.getDeletedAt());
+        return response;
     }
 }

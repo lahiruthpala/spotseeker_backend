@@ -43,7 +43,32 @@ public class TicketPackage {
 
     @Column(nullable = false)
     @Enumerated(EnumType.STRING)
-    private TicketStatus status = TicketStatus.ACTIVE;
+    private TicketStatus status = TicketStatus.PENDING_APPROVAL;
+
+    @Column(name = "external_package_id")
+    private String externalPackageId;
+
+    // Field-level approval tracking
+    @Column(name = "name_approved")
+    private Boolean nameApproved = false;
+
+    @Column(name = "price_approved")
+    private Boolean priceApproved = false;
+
+    @Column(name = "release_count_approved")
+    private Boolean releaseCountApproved = false;
+
+    @Column(name = "datetime_approved")
+    private Boolean dateTimeApproved = false;
+
+    @Column(name = "admin_review_notes", columnDefinition = "TEXT")
+    private String adminReviewNotes;
+
+    @Column(name = "reviewed_at")
+    private LocalDateTime reviewedAt;
+
+    @Column(name = "reviewed_by")
+    private Long reviewedBy;
 
     @Column(name = "created_at")
     private LocalDateTime createdAt;
@@ -52,7 +77,10 @@ public class TicketPackage {
     private LocalDateTime updatedAt;
 
     public enum TicketStatus {
-        ACTIVE, INACTIVE
+        PENDING_APPROVAL,  // Initial state when created
+        ACTIVE,            // All fields approved by admin
+        REQUIRES_CHANGES,  // Some fields not approved
+        INACTIVE           // Package expired or deactivated
     }
 
     @PrePersist
@@ -69,5 +97,27 @@ public class TicketPackage {
     public Integer getAvailableCount() {
         return releaseCount - soldCount;
     }
-}
 
+    /**
+     * Check if all required fields are approved
+     */
+    public boolean areAllFieldsApproved() {
+        return Boolean.TRUE.equals(nameApproved) &&
+               Boolean.TRUE.equals(priceApproved) &&
+               Boolean.TRUE.equals(releaseCountApproved) &&
+               Boolean.TRUE.equals(dateTimeApproved);
+    }
+
+    /**
+     * Reset all field approvals (when partner resubmits after changes)
+     */
+    public void resetFieldApprovals() {
+        this.nameApproved = false;
+        this.priceApproved = false;
+        this.releaseCountApproved = false;
+        this.dateTimeApproved = false;
+        this.status = TicketStatus.PENDING_APPROVAL;
+        this.reviewedAt = null;
+        this.reviewedBy = null;
+    }
+}

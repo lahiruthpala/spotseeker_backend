@@ -9,7 +9,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -20,6 +19,7 @@ public class TicketPackageService {
     private final TicketPackageRepository ticketPackageRepository;
     private final EventRepository eventRepository;
     private final PartnerRepository partnerRepository;
+    private final SpotSeekerApiService spotSeekerApiService;
 
     @Transactional
     public TicketPackageListDto.TicketPackageDto createTicketPackage(Long userId, Long eventId, TicketPackageCreateDto dto) {
@@ -36,7 +36,7 @@ public class TicketPackageService {
         ticketPackage.setReleaseCount(dto.getReleaseCount());
         ticketPackage.setStartDateTime(LocalDateTime.parse(dto.getStartDateTime()));
         ticketPackage.setEndDateTime(LocalDateTime.parse(dto.getEndDateTime()));
-        ticketPackage.setStatus(TicketPackage.TicketStatus.valueOf(dto.getStatus().toUpperCase()));
+        ticketPackage.setStatus(TicketPackage.TicketStatus.PENDING_APPROVAL);
         ticketPackage.setSoldCount(0);
 
         ticketPackage = ticketPackageRepository.save(ticketPackage);
@@ -78,7 +78,15 @@ public class TicketPackageService {
         if (dto.getReleaseCount() != null) ticketPackage.setReleaseCount(dto.getReleaseCount());
         if (dto.getStartDateTime() != null) ticketPackage.setStartDateTime(LocalDateTime.parse(dto.getStartDateTime()));
         if (dto.getEndDateTime() != null) ticketPackage.setEndDateTime(LocalDateTime.parse(dto.getEndDateTime()));
-        if (dto.getStatus() != null) ticketPackage.setStatus(TicketPackage.TicketStatus.valueOf(dto.getStatus().toUpperCase()));
+
+        // If package is ACTIVE and has externalPackageId, update in external API
+        if (ticketPackage.getStatus() == TicketPackage.TicketStatus.ACTIVE && ticketPackage.getExternalPackageId() != null) {
+            try {
+                spotSeekerApiService.updateTicketPackage(ticketPackage.getExternalPackageId(), ticketPackage);
+            } catch (Exception e) {
+                // Log error but don't fail the update
+            }
+        }
 
         ticketPackage = ticketPackageRepository.save(ticketPackage);
         return mapToDto(ticketPackage);
@@ -94,6 +102,15 @@ public class TicketPackageService {
 
         TicketPackage ticketPackage = ticketPackageRepository.findByIdAndEvent(packageId, event)
                 .orElseThrow(() -> new ResourceNotFoundException("Ticket package not found"));
+
+        // If package is ACTIVE and has externalPackageId, delete from external API
+        if (ticketPackage.getStatus() == TicketPackage.TicketStatus.ACTIVE && ticketPackage.getExternalPackageId() != null) {
+            try {
+                spotSeekerApiService.deleteTicketPackage(ticketPackage.getExternalPackageId());
+            } catch (Exception e) {
+                // Log error but continue with local deletion
+            }
+        }
 
         ticketPackageRepository.delete(ticketPackage);
     }
@@ -112,4 +129,3 @@ public class TicketPackageService {
                 .build();
     }
 }
-

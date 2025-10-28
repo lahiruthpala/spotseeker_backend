@@ -5,11 +5,7 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
-import java.util.ArrayList;
-import java.util.List;
 
 @Entity
 @Table(name = "events")
@@ -29,59 +25,20 @@ public class Event {
     @Column(nullable = false)
     private String name;
 
-    @Column(nullable = false)
-    private LocalDate date;
+    private String organizer;
 
-    @Column(name = "start_time", nullable = false)
-    private LocalTime startTime;
+    private String manager;
 
-    @Column(name = "end_time", nullable = false)
-    private LocalTime endTime;
+    @Column(name = "venue_id")
+    private String venueId;
 
-    @Column(nullable = false)
-    private String venue;
+    @Column(name = "start_date")
+    private String startDate; // "2025-10-28 12:00"
 
-    @Column(name = "venue_type")
-    @Enumerated(EnumType.STRING)
-    private VenueType venueType;
+    @Column(name = "end_date")
+    private String endDate; // "2025-10-28 18:00"
 
-    @Column(name = "event_type")
-    @Enumerated(EnumType.STRING)
-    private EventType eventType;
-
-    @Column(name = "event_category")
-    @Enumerated(EnumType.STRING)
-    private EventCategory eventCategory;
-
-    @Column(columnDefinition = "TEXT")
-    private String description;
-
-    @Column(name = "trailer_video_url")
-    private String trailerVideoUrl;
-
-    @Column(name = "google_map_url")
-    private String googleMapUrl;
-
-    @Column(name = "instagram_url")
-    private String instagramUrl;
-
-    @Column(name = "facebook_url")
-    private String facebookUrl;
-
-    @ElementCollection
-    @CollectionTable(name = "event_flyer_images", joinColumns = @JoinColumn(name = "event_id"))
-    @Column(name = "image_url")
-    private List<String> flyerImages = new ArrayList<>();
-
-    @Column(name = "ticket_counter_start_time")
-    private LocalTime ticketCounterStartTime;
-
-    @Column(name = "koko_payment_enabled")
-    private Boolean kokoPaymentEnabled = false;
-
-    @Column(nullable = false)
-    @Enumerated(EnumType.STRING)
-    private EventStatus status = EventStatus.DRAFT;
+    private String status; // "draft", "pending_approval", "active", "inactive"
 
     @Column(name = "created_at")
     private LocalDateTime createdAt;
@@ -89,31 +46,143 @@ public class Event {
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 
-    public enum VenueType {
-        OUTDOOR, INDOOR, VIRTUAL
-    }
+    @Column(name = "deleted_at")
+    private LocalDateTime deletedAt;
 
-    public enum EventType {
-        CONCERT, CONFERENCE, WORKSHOP, FESTIVAL, MEETUP
-    }
+    private String type; // "sport", "concert", etc.
 
-    public enum EventCategory {
-        EDM, FAMILY, TAMIL_DJ, HALOWEEN, AIR_EXPERIENCE
-    }
+    @Column(name = "banner_img")
+    private String bannerImg; // S3 URL
 
-    public enum EventStatus {
-        DRAFT, PENDING, APPROVED, ACTIVE, COMPLETED, CANCELLED
-    }
+    @Column(name = "thumbnail_img")
+    private String thumbnailImg; // S3 URL
+
+    @Column(columnDefinition = "TEXT")
+    private String description;
+
+    private Boolean featured = false;
+
+    private String message;
+
+    private String uid;
+
+    @Column(name = "free_seating")
+    private Boolean freeSeating = true;
+
+    @Column(name = "sub_type")
+    private String subType;
+
+    @Column(name = "json_desc", columnDefinition = "TEXT")
+    private String jsonDesc; // JSON description from external API
+
+    @Column(name = "handling_cost")
+    private String handlingCost;
+
+    @Column(name = "handling_cost_perc")
+    private Boolean handlingCostPerc = false;
+
+    private String currency = "LKR";
+
+    @Column(name = "invitation_feature")
+    private Boolean invitationFeature = false;
+
+    @Column(name = "addons_feature")
+    private Boolean addonsFeature = false;
+
+    @Column(name = "invitation_count")
+    private String invitationCount;
+
+    @Column(name = "trailer_url")
+    private String trailerUrl;
+
+    @Column(name = "analytics_ids", columnDefinition = "TEXT")
+    private String analyticsIds; // JSON array as string
+
+    @Column(name = "external_event_id")
+    private String externalEventId; // ID from uatapi.spotseeker.lk
+
+    // Field-level approval tracking
+    @Column(name = "name_approved")
+    private Boolean nameApproved = false;
+
+    @Column(name = "organizer_approved")
+    private Boolean organizerApproved = false;
+
+    @Column(name = "venue_approved")
+    private Boolean venueApproved = false;
+
+    @Column(name = "date_approved")
+    private Boolean dateApproved = false;
+
+    @Column(name = "type_approved")
+    private Boolean typeApproved = false;
+
+    @Column(name = "sub_type_approved")
+    private Boolean subTypeApproved = false;
+
+    @Column(name = "description_approved")
+    private Boolean descriptionApproved = false;
+
+    @Column(name = "banner_img_approved")
+    private Boolean bannerImgApproved = false;
+
+    @Column(name = "thumbnail_img_approved")
+    private Boolean thumbnailImgApproved = false;
+
+    @Column(name = "trailer_url_approved")
+    private Boolean trailerUrlApproved = false;
+
+    @Column(name = "reviewed_at")
+    private LocalDateTime reviewedAt;
+
+    @Column(name = "reviewed_by")
+    private Long reviewedBy;
 
     @PrePersist
     protected void onCreate() {
         createdAt = LocalDateTime.now();
         updatedAt = LocalDateTime.now();
+        if (status == null) {
+            status = "pending_approval";
+        }
     }
 
     @PreUpdate
     protected void onUpdate() {
         updatedAt = LocalDateTime.now();
     }
-}
 
+    /**
+     * Check if all required fields are approved
+     */
+    public boolean areAllFieldsApproved() {
+        return Boolean.TRUE.equals(nameApproved) &&
+               Boolean.TRUE.equals(organizerApproved) &&
+               Boolean.TRUE.equals(venueApproved) &&
+               Boolean.TRUE.equals(dateApproved) &&
+               Boolean.TRUE.equals(typeApproved) &&
+               Boolean.TRUE.equals(subTypeApproved) &&
+               Boolean.TRUE.equals(descriptionApproved) &&
+               Boolean.TRUE.equals(bannerImgApproved) &&
+               Boolean.TRUE.equals(thumbnailImgApproved);
+    }
+
+    /**
+     * Reset all field approvals (when partner resubmits after changes)
+     */
+    public void resetFieldApprovals() {
+        this.nameApproved = false;
+        this.organizerApproved = false;
+        this.venueApproved = false;
+        this.dateApproved = false;
+        this.typeApproved = false;
+        this.subTypeApproved = false;
+        this.descriptionApproved = false;
+        this.bannerImgApproved = false;
+        this.thumbnailImgApproved = false;
+        this.trailerUrlApproved = false;
+        this.status = "pending_approval";
+        this.reviewedAt = null;
+        this.reviewedBy = null;
+    }
+}

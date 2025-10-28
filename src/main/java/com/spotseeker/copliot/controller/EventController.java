@@ -1,13 +1,12 @@
 package com.spotseeker.copliot.controller;
 
-import com.spotseeker.copliot.dto.*;
 import com.spotseeker.copliot.service.EventService;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.validation.Valid;
+import com.spotseeker.copliot.service.SpotSeekerApiService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartHttpServletRequest;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -18,45 +17,49 @@ import java.util.Map;
 public class EventController {
 
     private final EventService eventService;
+    private final SpotSeekerApiService spotSeekerApiService;
 
     @PostMapping
-    public ResponseEntity<Map<String, Object>> createEvent(
+    public ResponseEntity<?> createEvent(
             Authentication authentication,
-            HttpServletRequest request) {
+            MultipartHttpServletRequest request) {
         Long userId = Long.parseLong(authentication.getName());
 
-        // Forward the raw multipart request to the external API
-        Map<String, Object> event = eventService.createEventFromRequest(userId, request);
-        return ResponseEntity.ok(event);
+        // Check if request contains external API format (start_date, end_date, type, sub_type)
+        String startDate = request.getParameter("start_date");
+
+        // If external API format detected, create event using that format
+        if (startDate != null) {
+            Map<String, Object> result = eventService.createEventFromExternalFormat(userId, request);
+            return ResponseEntity.ok(result);
+        }
+
+        // Otherwise, return error
+        return ResponseEntity.badRequest().body(Map.of(
+            "error", Map.of(
+                "code", "VALIDATION_001",
+                "message", "Invalid request format. Use external API format with start_date, end_date, type, sub_type fields."
+            )
+        ));
     }
 
     @GetMapping
-    public ResponseEntity<EventListResponseDto> getEvents(
+    public ResponseEntity<Map<String, Object>> getEvents(
             Authentication authentication,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer limit) {
         Long userId = Long.parseLong(authentication.getName());
-        EventListResponseDto events = eventService.getEvents(userId, status, page, limit);
+        Map<String, Object> events = eventService.getEvents(userId, status, page, limit);
         return ResponseEntity.ok(events);
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<EventDetailDto> getEventById(
+    public ResponseEntity<Map<String, Object>> getEventById(
             Authentication authentication,
             @PathVariable Long id) {
         Long userId = Long.parseLong(authentication.getName());
-        EventDetailDto event = eventService.getEventById(userId, id);
-        return ResponseEntity.ok(event);
-    }
-
-    @PutMapping("/{id}")
-    public ResponseEntity<EventDetailDto> updateEvent(
-            Authentication authentication,
-            @PathVariable Long id,
-            @Valid @ModelAttribute EventUpdateDto dto) {
-        Long userId = Long.parseLong(authentication.getName());
-        EventDetailDto event = eventService.updateEvent(userId, id, dto);
+        Map<String, Object> event = eventService.getEventById(userId, id);
         return ResponseEntity.ok(event);
     }
 

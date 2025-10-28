@@ -2,6 +2,8 @@ package com.spotseeker.copliot.service;
 
 import com.spotseeker.copliot.dto.EventCreateDto;
 import com.spotseeker.copliot.exception.ExternalApiException;
+import com.spotseeker.copliot.model.Event;
+import com.spotseeker.copliot.model.TicketPackage;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -25,7 +27,7 @@ public class SpotSeekerApiService {
 
     private final RestTemplate restTemplate = new RestTemplate();
 
-    @Value("${spotseeker.api.url:https://uatapi.spotseeker.lk}")
+    @Value("${spotseeker.api.url}")
     private String apiUrl;
 
     @Value("${spotseeker.api.token}")
@@ -166,6 +168,268 @@ public class SpotSeekerApiService {
     }
 
     /**
+     * Create event in external SpotSeeker API from Event entity
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> createEventInExternalApi(Event event) {
+        try {
+            String url = apiUrl + "/api/events";
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+            headers.set("accept", "application/json");
+            headers.set("authorization", "Bearer " + apiToken);
+
+            MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+            body.add("name", event.getName());
+            body.add("description", event.getDescription() != null ? event.getDescription() : "");
+            body.add("organizer", event.getOrganizer());
+            body.add("manager", event.getManager());
+            body.add("start_date", event.getStartDate());
+            body.add("end_date", event.getEndDate());
+            body.add("type", event.getType());
+            body.add("sub_type", event.getSubType());
+            body.add("featured", event.getFeatured() != null ? event.getFeatured().toString() : "false");
+            body.add("free_seating", event.getFreeSeating() != null ? event.getFreeSeating().toString() : "true");
+            body.add("venue", event.getVenueId());
+            body.add("invoice", "[]");
+            body.add("sold_out_msg", event.getMessage() != null ? event.getMessage() : "");
+            body.add("handling_cost", event.getHandlingCost() != null ? event.getHandlingCost() : "");
+            body.add("handling_cost_perc", event.getHandlingCostPerc() != null ? event.getHandlingCostPerc().toString() : "false");
+            body.add("currency", event.getCurrency() != null ? event.getCurrency() : "LKR");
+            body.add("invitation_feature", event.getInvitationFeature() != null ? event.getInvitationFeature().toString() : "false");
+            body.add("invitation_count", event.getInvitationCount() != null ? event.getInvitationCount() : "");
+            body.add("invitation_packages", "[{\"packageName\":\"\",\"packageDesc\":\"\",\"packageQty\":\"\",\"packageAvailQty\":\"\",\"packageSoldQty\":\"\",\"packageAllocSeats\":\"\",\"active\":true,\"deleted\":false,\"packageFreeSeating\":true}]");
+            body.add("addons_feature", event.getAddonsFeature() != null ? event.getAddonsFeature().toString() : "false");
+            body.add("addons", "[{\"addonName\":\"\",\"addonCategory\":\"\",\"addonPrice\":\"\",\"deleted\":false}]");
+            body.add("trailer_url", event.getTrailerUrl() != null ? event.getTrailerUrl() : "");
+            body.add("payment_gateways", "[]");
+            body.add("analytics_ids", event.getAnalyticsIds() != null ? event.getAnalyticsIds() : "[]");
+
+            // Handle banner_img - download from S3 URL if available
+            if (event.getBannerImg() != null && !event.getBannerImg().isEmpty()) {
+                try {
+                    ByteArrayResource imageResource = downloadImageFromUrl(event.getBannerImg());
+                    body.add("banner_img", imageResource);
+                    log.info("Added banner_img from S3 URL: {}", event.getBannerImg());
+                } catch (Exception e) {
+                    log.error("Failed to download banner_img from S3, using placeholder", e);
+                    body.add("banner_img", createPlaceholderImage("banner.jpg"));
+                }
+            } else {
+                log.warn("Banner image is null, using placeholder");
+                body.add("banner_img", createPlaceholderImage("banner.jpg"));
+            }
+
+            // Handle thumbnail_img - download from S3 URL if available
+            if (event.getThumbnailImg() != null && !event.getThumbnailImg().isEmpty()) {
+                try {
+                    ByteArrayResource imageResource = downloadImageFromUrl(event.getThumbnailImg());
+                    body.add("thumbnail_img", imageResource);
+                    log.info("Added thumbnail_img from S3 URL: {}", event.getThumbnailImg());
+                } catch (Exception e) {
+                    log.error("Failed to download thumbnail_img from S3, using placeholder", e);
+                    body.add("thumbnail_img", createPlaceholderImage("thumbnail.jpg"));
+                }
+            } else {
+                log.warn("Thumbnail image is null, using placeholder");
+                body.add("thumbnail_img", createPlaceholderImage("thumbnail.jpg"));
+            }
+
+            HttpEntity<MultiValueMap<String, Object>> request = new HttpEntity<>(body, headers);
+
+            ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.POST, request, Map.class);
+
+            if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
+                log.info("Event created successfully in external API");
+                return (Map<String, Object>) response.getBody();
+            } else {
+                throw new ExternalApiException("Failed to create event in external API");
+            }
+
+        } catch (Exception e) {
+            log.error("Error creating event in external API", e);
+            throw new ExternalApiException("Failed to create event: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Download image from URL and convert to ByteArrayResource for multipart upload
+     */
+    private ByteArrayResource downloadImageFromUrl(String imageUrl) throws IOException {
+        try {
+            ResponseEntity<byte[]> response = restTemplate.getForEntity(imageUrl, byte[].class);
+            if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
+                byte[] imageBytes = response.getBody();
+                return new ByteArrayResource(imageBytes) {
+                    @Override
+                    public String getFilename() {
+                        // Extract filename from URL or use default
+                        String[] parts = imageUrl.split("/");
+                        return parts[parts.length - 1];
+                    }
+                };
+            }
+            throw new IOException("Failed to download image from URL: " + imageUrl);
+        } catch (Exception e) {
+            log.error("Error downloading image from URL: {}", imageUrl, e);
+            throw new IOException("Failed to download image", e);
+        }
+    }
+
+    /**
+     * Create a small placeholder image when actual image is not available
+     */
+    private ByteArrayResource createPlaceholderImage(String filename) {
+        // Create a minimal 1x1 pixel transparent PNG
+        byte[] placeholderBytes = new byte[]{
+            (byte)0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+            0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+            0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+            0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, (byte)0xC4,
+            (byte)0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54,
+            0x78, (byte)0x9C, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05,
+            0x00, 0x01, 0x0D, 0x0A, 0x2D, (byte)0xB4, 0x00, 0x00,
+            0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, (byte)0xAE, 0x42,
+            0x60, (byte)0x82
+        };
+
+        return new ByteArrayResource(placeholderBytes) {
+            @Override
+            public String getFilename() {
+                return filename;
+            }
+        };
+    }
+
+    /**
+     * Get events from external SpotSeeker API
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> getEventsFromExternalApi(Integer page, Integer limit) {
+        try {
+            String url = apiUrl + "/api/events?page=" + (page != null ? page : 0) + "&limit=" + (limit != null ? limit : 10);
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.set("accept", "application/json");
+            headers.set("authorization", "Bearer " + apiToken);
+
+            HttpEntity<String> request = new HttpEntity<>(headers);
+
+            ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.GET, request, Map.class);
+
+            if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
+                log.info("Events retrieved successfully from external API");
+                return (Map<String, Object>) response.getBody();
+            } else {
+                throw new ExternalApiException("Failed to get events from external API");
+            }
+
+        } catch (Exception e) {
+            log.error("Error getting events from external API", e);
+            throw new ExternalApiException("Failed to get events: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Get event by ID from external SpotSeeker API
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> getEventByIdFromExternalApi(String externalEventId) {
+        try {
+            String url = apiUrl + "/api/events/" + externalEventId;
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.set("accept", "application/json");
+            headers.set("authorization", "Bearer " + apiToken);
+
+            HttpEntity<String> request = new HttpEntity<>(headers);
+
+            ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.GET, request, Map.class);
+
+            if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
+                log.info("Event retrieved successfully from external API");
+                return (Map<String, Object>) response.getBody();
+            } else {
+                throw new ExternalApiException("Failed to get event from external API");
+            }
+
+        } catch (Exception e) {
+            log.error("Error getting event from external API", e);
+            throw new ExternalApiException("Failed to get event: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Update event in external SpotSeeker API
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> updateEvent(String externalEventId, Event event) {
+        try {
+            String url = apiUrl + "/api/events/" + externalEventId;
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+            headers.set("accept", "application/json");
+            headers.set("authorization", "Bearer " + apiToken);
+
+            MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+            body.add("name", event.getName());
+            body.add("description", event.getDescription() != null ? event.getDescription() : "");
+            body.add("organizer", event.getOrganizer());
+            body.add("manager", event.getManager());
+            body.add("start_date", event.getStartDate());
+            body.add("end_date", event.getEndDate());
+            body.add("type", event.getType());
+            body.add("sub_type", event.getSubType());
+            body.add("venue", event.getVenueId());
+            body.add("trailer_url", event.getTrailerUrl() != null ? event.getTrailerUrl() : "");
+
+            HttpEntity<MultiValueMap<String, Object>> request = new HttpEntity<>(body, headers);
+
+            ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.PUT, request, Map.class);
+
+            if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
+                log.info("Event updated successfully in external API");
+                return (Map<String, Object>) response.getBody();
+            } else {
+                throw new ExternalApiException("Failed to update event in external API");
+            }
+
+        } catch (Exception e) {
+            log.error("Error updating event in external API", e);
+            throw new ExternalApiException("Failed to update event: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Delete event from external SpotSeeker API
+     */
+    public void deleteEvent(String externalEventId) {
+        try {
+            String url = apiUrl + "/api/events/" + externalEventId;
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.set("accept", "application/json");
+            headers.set("authorization", "Bearer " + apiToken);
+
+            HttpEntity<String> request = new HttpEntity<>(headers);
+
+            ResponseEntity<Void> response = restTemplate.exchange(url, HttpMethod.DELETE, request, Void.class);
+
+            if (response.getStatusCode().is2xxSuccessful()) {
+                log.info("Event deleted successfully from external API");
+            } else {
+                throw new ExternalApiException("Failed to delete event from external API");
+            }
+
+        } catch (Exception e) {
+            log.error("Error deleting event from external API", e);
+            throw new ExternalApiException("Failed to delete event: " + e.getMessage());
+        }
+    }
+
+    /**
      * Verify ticket in external SpotSeeker API
      */
     @SuppressWarnings("unchecked")
@@ -194,6 +458,107 @@ public class SpotSeekerApiService {
         } catch (Exception e) {
             log.error("Error verifying ticket in external API", e);
             throw new ExternalApiException("Failed to verify ticket: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Create ticket package in external SpotSeeker API
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> createTicketPackage(String externalEventId, TicketPackage ticketPackage) {
+        try {
+            String url = apiUrl + "/api/events/" + externalEventId + "/packages";
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.set("accept", "application/json");
+            headers.set("authorization", "Bearer " + apiToken);
+
+            Map<String, Object> body = new java.util.HashMap<>();
+            body.put("name", ticketPackage.getName());
+            body.put("price", ticketPackage.getPrice());
+            body.put("quantity", ticketPackage.getReleaseCount());
+            body.put("startDateTime", ticketPackage.getStartDateTime().toString());
+            body.put("endDateTime", ticketPackage.getEndDateTime().toString());
+
+            HttpEntity<Map<String, Object>> request = new HttpEntity<>(body, headers);
+
+            ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.POST, request, Map.class);
+
+            if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
+                log.info("Ticket package created successfully in external API");
+                return (Map<String, Object>) response.getBody();
+            } else {
+                throw new ExternalApiException("Failed to create ticket package in external API");
+            }
+
+        } catch (Exception e) {
+            log.error("Error creating ticket package in external API", e);
+            throw new ExternalApiException("Failed to create ticket package: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Update ticket package in external SpotSeeker API
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> updateTicketPackage(String externalPackageId, TicketPackage ticketPackage) {
+        try {
+            String url = apiUrl + "/api/packages/" + externalPackageId;
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.set("accept", "application/json");
+            headers.set("authorization", "Bearer " + apiToken);
+
+            Map<String, Object> body = new java.util.HashMap<>();
+            body.put("name", ticketPackage.getName());
+            body.put("price", ticketPackage.getPrice());
+            body.put("quantity", ticketPackage.getReleaseCount());
+            body.put("startDateTime", ticketPackage.getStartDateTime().toString());
+            body.put("endDateTime", ticketPackage.getEndDateTime().toString());
+
+            HttpEntity<Map<String, Object>> request = new HttpEntity<>(body, headers);
+
+            ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.PUT, request, Map.class);
+
+            if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
+                log.info("Ticket package updated successfully in external API");
+                return (Map<String, Object>) response.getBody();
+            } else {
+                throw new ExternalApiException("Failed to update ticket package in external API");
+            }
+
+        } catch (Exception e) {
+            log.error("Error updating ticket package in external API", e);
+            throw new ExternalApiException("Failed to update ticket package: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Delete ticket package from external SpotSeeker API
+     */
+    public void deleteTicketPackage(String externalPackageId) {
+        try {
+            String url = apiUrl + "/api/packages/" + externalPackageId;
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.set("accept", "application/json");
+            headers.set("authorization", "Bearer " + apiToken);
+
+            HttpEntity<String> request = new HttpEntity<>(headers);
+
+            ResponseEntity<Void> response = restTemplate.exchange(url, HttpMethod.DELETE, request, Void.class);
+
+            if (response.getStatusCode().is2xxSuccessful()) {
+                log.info("Ticket package deleted successfully from external API");
+            } else {
+                throw new ExternalApiException("Failed to delete ticket package from external API");
+            }
+
+        } catch (Exception e) {
+            log.error("Error deleting ticket package from external API", e);
+            throw new ExternalApiException("Failed to delete ticket package: " + e.getMessage());
         }
     }
 

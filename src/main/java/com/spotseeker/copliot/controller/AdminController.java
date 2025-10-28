@@ -4,10 +4,16 @@ import com.spotseeker.copliot.dto.PartnerApprovalDto;
 import com.spotseeker.copliot.dto.PartnerRegistrationResponseDto;
 import com.spotseeker.copliot.model.PartnerRegistrationRequest;
 import com.spotseeker.copliot.model.User;
+import com.spotseeker.copliot.model.Event;
+import com.spotseeker.copliot.model.TicketPackage;
 import com.spotseeker.copliot.repository.PartnerRepository;
 import com.spotseeker.copliot.repository.UserRepository;
 import com.spotseeker.copliot.repository.EventRepository;
+import com.spotseeker.copliot.repository.TicketPackageRepository;
 import com.spotseeker.copliot.service.PartnerRegistrationService;
+import com.spotseeker.copliot.service.EventService;
+import com.spotseeker.copliot.dto.EventDetailDto;
+import com.spotseeker.copliot.dto.EventFieldApprovalDto;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -29,7 +35,9 @@ public class AdminController {
     private final UserRepository userRepository;
     private final PartnerRepository partnerRepository;
     private final EventRepository eventRepository;
+    private final TicketPackageRepository ticketPackageRepository;
     private final PartnerRegistrationService partnerRegistrationService;
+    private final EventService eventService;
 
     @GetMapping("/partners")
     @PreAuthorize("hasRole('ADMIN')")
@@ -75,27 +83,158 @@ public class AdminController {
         return ResponseEntity.ok(response);
     }
 
+    @GetMapping("/events")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Map<String, Object>> getAllEvents(
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int limit) {
+
+        Pageable pageable = PageRequest.of(page, limit);
+        Page<Event> events;
+
+        if (status != null) {
+            events = eventRepository.findByStatus(status, pageable);
+        } else {
+            events = eventRepository.findAll(pageable);
+        }
+
+        Map<String, Object> response = new HashMap<>();
+        response.put("events", events.getContent());
+        response.put("total", events.getTotalElements());
+        response.put("page", page);
+        response.put("limit", limit);
+
+        return ResponseEntity.ok(response);
+    }
+
+    @PutMapping("/events/{eventId}/review")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Map<String, Object>> reviewEvent(
+            @PathVariable Long eventId,
+            @RequestBody EventFieldApprovalDto approvalDto,
+            Authentication authentication) {
+
+        Long adminId = Long.parseLong(authentication.getName());
+        Map<String, Object> result = eventService.reviewEvent(eventId, approvalDto, adminId);
+        return ResponseEntity.ok(result);
+    }
+
+    @PutMapping("/events/{eventId}/mark-inactive")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Map<String, String>> markEventInactive(
+            @PathVariable Long eventId) {
+
+        eventService.markEventAsInactive(eventId);
+
+        Map<String, String> response = new HashMap<>();
+        response.put("message", "Event marked as inactive successfully");
+        return ResponseEntity.ok(response);
+    }
+
     @PutMapping("/events/{eventId}/status")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Map<String, String>> updateEventStatus(
             @PathVariable Long eventId,
             @RequestBody Map<String, String> request) {
 
-        var event = eventRepository.findById(eventId)
+        Event event = eventRepository.findById(eventId)
                 .orElseThrow(() -> new RuntimeException("Event not found"));
 
-        var status = com.spotseeker.copliot.model.Event.EventStatus.valueOf(
-                request.get("status").toUpperCase()
-        );
-        event.setStatus(status);
+        event.setStatus(request.get("status"));
         eventRepository.save(event);
 
         Map<String, String> response = new HashMap<>();
         response.put("message", "Event status updated successfully");
-        if (request.containsKey("reason")) {
-            response.put("reason", request.get("reason"));
+        return ResponseEntity.ok(response);
+    }
+
+    @GetMapping("/ticket-packages")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Map<String, Object>> getAllTicketPackages(
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int limit) {
+
+        Pageable pageable = PageRequest.of(page, limit);
+        Page<TicketPackage> packages;
+
+        if (status != null) {
+            TicketPackage.TicketStatus ticketStatus = TicketPackage.TicketStatus.valueOf(status.toUpperCase());
+            packages = ticketPackageRepository.findAll(pageable);
+        } else {
+            packages = ticketPackageRepository.findAll(pageable);
         }
 
+        Map<String, Object> response = new HashMap<>();
+        response.put("packages", packages.getContent());
+        response.put("total", packages.getTotalElements());
+        response.put("page", page);
+        response.put("limit", limit);
+
+        return ResponseEntity.ok(response);
+    }
+
+    @PutMapping("/ticket-packages/{packageId}/approve")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Map<String, String>> approveTicketPackage(
+            @PathVariable Long packageId,
+            @RequestBody(required = false) Map<String, String> request) {
+
+        TicketPackage ticketPackage = ticketPackageRepository.findById(packageId)
+                .orElseThrow(() -> new RuntimeException("Ticket package not found"));
+
+        ticketPackage.setStatus(TicketPackage.TicketStatus.ACTIVE);
+
+        if (request != null && request.containsKey("adminNotes")) {
+            ticketPackage.setAdminReviewNotes(request.get("adminNotes"));
+        }
+
+        ticketPackageRepository.save(ticketPackage);
+
+        Map<String, String> response = new HashMap<>();
+        response.put("message", "Ticket package approved successfully");
+        return ResponseEntity.ok(response);
+    }
+
+    @PutMapping("/ticket-packages/{packageId}/reject")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Map<String, String>> rejectTicketPackage(
+            @PathVariable Long packageId,
+            @RequestBody Map<String, String> request) {
+
+        TicketPackage ticketPackage = ticketPackageRepository.findById(packageId)
+                .orElseThrow(() -> new RuntimeException("Ticket package not found"));
+
+        ticketPackage.setStatus(TicketPackage.TicketStatus.INACTIVE);
+        ticketPackage.setAdminReviewNotes(request.get("adminNotes"));
+        ticketPackageRepository.save(ticketPackage);
+
+        Map<String, String> response = new HashMap<>();
+        response.put("message", "Ticket package rejected successfully");
+        return ResponseEntity.ok(response);
+    }
+
+    @PutMapping("/ticket-packages/{packageId}/status")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Map<String, String>> updateTicketPackageStatus(
+            @PathVariable Long packageId,
+            @RequestBody Map<String, String> request) {
+
+        TicketPackage ticketPackage = ticketPackageRepository.findById(packageId)
+                .orElseThrow(() -> new RuntimeException("Ticket package not found"));
+
+        TicketPackage.TicketStatus status = TicketPackage.TicketStatus.valueOf(request.get("status").toUpperCase());
+        ticketPackage.setStatus(status);
+
+        if (request.containsKey("adminNotes")) {
+            ticketPackage.setAdminReviewNotes(request.get("adminNotes"));
+        }
+
+        ticketPackageRepository.save(ticketPackage);
+
+        Map<String, String> response = new HashMap<>();
+        response.put("message", "Ticket package status updated successfully");
         return ResponseEntity.ok(response);
     }
 
