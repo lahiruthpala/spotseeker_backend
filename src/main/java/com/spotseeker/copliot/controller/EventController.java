@@ -75,4 +75,14 @@ public class EventController {
         response.put("message", "Event deleted successfully");
         return ResponseEntity.ok(response);
     }
+
+    @PutMapping("/{id}")
+    public ResponseEntity<Map<String, Object>> updateEvent(
+            Authentication authentication,
+            @PathVariable Long id,
+            MultipartHttpServletRequest request) {
+        Long userId = Long.parseLong(authentication.getName());
+        Map<String, Object> result = eventService.updateEvent(userId, id, request);
+        return ResponseEntity.ok(result);
+    }
 }

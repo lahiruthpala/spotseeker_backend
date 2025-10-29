@@ -425,8 +425,89 @@ public class SpotSeekerApiService {
     }
 
     /**
-     * Update event in external SpotSeeker API
+     * Update event in external SpotSeeker API (comprehensive update with all fields)
      */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> updateEventInExternalApi(String externalEventId, Event event) {
+        try {
+            String url = apiUrl + "/api/updateEvent/" + externalEventId;
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+            headers.set("accept", "application/json");
+            headers.set("authorization", "Bearer " + apiToken);
+
+            MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+            
+            // Basic event information
+            body.add("name", event.getName());
+            body.add("status", event.getStatus() != null ? event.getStatus() : "draft");
+            body.add("description", event.getJsonDesc() != null ? event.getJsonDesc() : (event.getDescription() != null ? event.getDescription() : ""));
+            body.add("organizer", event.getOrganizer());
+            body.add("manager", event.getManager());
+            body.add("start_date", event.getStartDate());
+            body.add("end_date", event.getEndDate());
+            body.add("type", event.getType());
+            body.add("sub_type", event.getSubType());
+            body.add("featured", event.getFeatured() != null ? event.getFeatured().toString() : "false");
+            body.add("free_seating", event.getFreeSeating() != null ? event.getFreeSeating().toString() : "true");
+            body.add("venue", event.getVenueId());
+
+            // Build invoice JSON from ticket packages
+            List<TicketPackage> ticketPackages = ticketPackageRepository.findByEvent(event);
+            String invoiceJson = buildInvoiceJson(ticketPackages);
+            body.add("invoice", invoiceJson);
+            log.info("Including {} ticket packages in invoice for external API update", ticketPackages.size());
+
+            // Images
+            if (event.getBannerImg() != null && !event.getBannerImg().isEmpty()) {
+                body.add("banner_img", event.getBannerImg());
+            }
+            if (event.getThumbnailImg() != null && !event.getThumbnailImg().isEmpty()) {
+                body.add("thumbnail_img", event.getThumbnailImg());
+            }
+
+            // Additional fields
+            body.add("message", event.getMessage() != null ? event.getMessage() : "null");
+            body.add("handling_cost", event.getHandlingCost() != null ? event.getHandlingCost() : "1");
+            body.add("handling_cost_perc", event.getHandlingCostPerc() != null ? event.getHandlingCostPerc().toString() : "true");
+            body.add("currency", event.getCurrency() != null ? event.getCurrency() : "LKR");
+            body.add("invitation_feature", event.getInvitationFeature() != null ? event.getInvitationFeature().toString() : "false");
+            body.add("invitation_count", event.getInvitationCount() != null ? event.getInvitationCount() : "0");
+            body.add("invitation_packages", "[{\"packageName\":\"\",\"packageDesc\":\"\",\"packageQty\":\"\",\"packageAvailQty\":\"\",\"packageSoldQty\":\"\",\"packageAllocSeats\":\"\",\"active\":true,\"deleted\":false,\"packageFreeSeating\":true}]");
+            body.add("addons_feature", event.getAddonsFeature() != null ? event.getAddonsFeature().toString() : "0");
+            body.add("addons", "[{\"addonName\":\"\",\"addonPrice\":\"\",\"addonCategory\":\"\",\"deleted\":false}]");
+            body.add("trailer_url", event.getTrailerUrl() != null ? event.getTrailerUrl() : "");
+            body.add("payment_gateways", "[]");
+            body.add("analytics_ids", event.getAnalyticsIds() != null ? event.getAnalyticsIds() : "[]");
+
+            HttpEntity<MultiValueMap<String, Object>> request = new HttpEntity<>(body, headers);
+
+            ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.POST, request, Map.class);
+
+            if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
+                Map<String, Object> responseBody = (Map<String, Object>) response.getBody();
+                if (responseBody.containsKey("id")) {
+                    log.info("Event created successfully in external API with ID: {}", responseBody.get("id"));
+                } else {
+                    log.warn("Event created in external API but response missing 'id' field. Response keys: {}", responseBody.keySet());
+                }
+                return responseBody;
+            } else {
+                throw new ExternalApiException("Failed to create event in external API");
+            }
+
+        } catch (Exception e) {
+            log.error("Error creating event in external API", e);
+            throw new ExternalApiException("Failed to create event: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Update event in external SpotSeeker API (basic update - deprecated, use updateEventInExternalApi)
+     * @deprecated Use {@link #updateEventInExternalApi(String, Event)} instead for comprehensive updates
+     */
+    @Deprecated
     @SuppressWarnings("unchecked")
     public Map<String, Object> updateEvent(String externalEventId, Event event) {
         try {
@@ -451,11 +532,16 @@ public class SpotSeekerApiService {
 
             HttpEntity<MultiValueMap<String, Object>> request = new HttpEntity<>(body, headers);
 
-            ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.PUT, request, Map.class);
+            ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.POST, request, Map.class);
 
             if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
-                log.info("Event updated successfully in external API");
-                return (Map<String, Object>) response.getBody();
+                Map<String, Object> responseBody = (Map<String, Object>) response.getBody();
+                if (responseBody.containsKey("id")) {
+                    log.info("Event updated successfully in external API with ID: {}", responseBody.get("id"));
+                } else {
+                    log.warn("Event updated in external API but response missing 'id' field. Response keys: {}", responseBody.keySet());
+                }
+                return responseBody;
             } else {
                 throw new ExternalApiException("Failed to update event in external API");
             }

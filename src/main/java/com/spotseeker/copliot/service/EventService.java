@@ -101,6 +101,205 @@ public class EventService {
     }
 
     /**
+     * Update event - merges changes with existing data
+     */
+    @Transactional
+    public Map<String, Object> updateEvent(Long userId, Long eventId, org.springframework.web.multipart.MultipartHttpServletRequest request) {
+        Partner partner = partnerRepository.findByUserId(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Partner not found"));
+
+        Event event = eventRepository.findByIdAndPartner(eventId, partner)
+                .orElseThrow(() -> new ResourceNotFoundException("Event not found"));
+
+        // Parse parameters - only update if provided
+        String name = request.getParameter("name");
+        String description = request.getParameter("description");
+        String organizer = request.getParameter("organizer");
+        String manager = request.getParameter("manager");
+        String startDate = request.getParameter("start_date");
+        String endDate = request.getParameter("end_date");
+        String type = request.getParameter("type");
+        String subType = request.getParameter("sub_type");
+        String venue = request.getParameter("venue");
+        String trailerUrl = request.getParameter("trailer_url");
+        String featured = request.getParameter("featured");
+        String freeSeating = request.getParameter("free_seating");
+        String soldOutMsg = request.getParameter("sold_out_msg");
+        String handlingCost = request.getParameter("handling_cost");
+        String handlingCostPerc = request.getParameter("handling_cost_perc");
+        String currency = request.getParameter("currency");
+        String invitationFeature = request.getParameter("invitation_feature");
+        String invitationCount = request.getParameter("invitation_count");
+        String addonsFeature = request.getParameter("addons_feature");
+        String analyticsIds = request.getParameter("analytics_ids");
+        String invoiceJson = request.getParameter("invoice");
+        String status = request.getParameter("status");
+
+        // Update only fields that are provided
+        if (name != null) event.setName(name);
+        if (organizer != null) event.setOrganizer(organizer);
+        if (manager != null) event.setManager(manager);
+        if (venue != null) event.setVenueId(venue);
+        if (startDate != null) event.setStartDate(startDate);
+        if (endDate != null) event.setEndDate(endDate);
+        if (type != null) event.setType(type);
+        if (subType != null) event.setSubType(subType);
+        if (description != null) {
+            event.setDescription(description);
+            event.setJsonDesc(description);
+        }
+        if (trailerUrl != null) event.setTrailerUrl(trailerUrl);
+        if (featured != null) event.setFeatured(Boolean.parseBoolean(featured));
+        if (freeSeating != null) event.setFreeSeating(Boolean.parseBoolean(freeSeating));
+        if (soldOutMsg != null) event.setMessage(soldOutMsg);
+        if (handlingCost != null) event.setHandlingCost(handlingCost);
+        if (handlingCostPerc != null) event.setHandlingCostPerc(Boolean.parseBoolean(handlingCostPerc));
+        if (currency != null) event.setCurrency(currency);
+        if (invitationFeature != null) event.setInvitationFeature(Boolean.parseBoolean(invitationFeature));
+        if (invitationCount != null) event.setInvitationCount(invitationCount);
+        if (addonsFeature != null) event.setAddonsFeature(Boolean.parseBoolean(addonsFeature));
+        if (analyticsIds != null) event.setAnalyticsIds(analyticsIds);
+        if (status != null) event.setStatus(status);
+
+        // Handle banner and thumbnail image updates
+        String bannerImgUrl = request.getParameter("banner_img");
+        String thumbnailImgUrl = request.getParameter("thumbnail_img");
+        
+        if (bannerImgUrl != null && !bannerImgUrl.isEmpty()) {
+            event.setBannerImg(bannerImgUrl);
+        }
+        if (thumbnailImgUrl != null && !thumbnailImgUrl.isEmpty()) {
+            event.setThumbnailImg(thumbnailImgUrl);
+        }
+
+        // Handle ticket package updates if invoice JSON is provided
+        if (invoiceJson != null && !invoiceJson.isEmpty()) {
+            try {
+                log.info("Parsing invoice JSON for update: {}", invoiceJson);
+                JsonNode invoiceArray = objectMapper.readTree(invoiceJson);
+
+                if (invoiceArray.isArray()) {
+                    DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
+                    // Get existing packages
+                    List<TicketPackage> existingPackages = ticketPackageRepository.findByEvent(event);
+                    Map<Long, TicketPackage> packageMap = existingPackages.stream()
+                            .collect(Collectors.toMap(TicketPackage::getId, pkg -> pkg));
+
+                    for (JsonNode packageNode : invoiceArray) {
+                        // Skip if package is marked as deleted
+                        if (packageNode.has("deleted") && packageNode.get("deleted").asBoolean()) {
+                            // If packageId exists, delete from DB
+                            if (packageNode.has("packageId")) {
+                                Long packageId = packageNode.get("packageId").asLong();
+                                TicketPackage existingPkg = packageMap.get(packageId);
+                                if (existingPkg != null) {
+                                    ticketPackageRepository.delete(existingPkg);
+                                    log.info("Deleted ticket package: {}", packageId);
+                                }
+                            }
+                            continue;
+                        }
+
+                        // Skip if package is inactive
+                        if (packageNode.has("active") && !packageNode.get("active").asBoolean()) {
+                            continue;
+                        }
+
+                        TicketPackage ticketPackage;
+                        
+                        // Check if this is an existing package (has packageId) or new package
+                        if (packageNode.has("packageId")) {
+                            Long packageId = packageNode.get("packageId").asLong();
+                            ticketPackage = packageMap.get(packageId);
+                            
+                            if (ticketPackage == null) {
+                                log.warn("Package ID {} not found, creating new package", packageId);
+                                ticketPackage = new TicketPackage();
+                                ticketPackage.setEvent(event);
+                            }
+                        } else {
+                            // New package
+                            ticketPackage = new TicketPackage();
+                            ticketPackage.setEvent(event);
+                        }
+
+                        // Update package fields
+                        String packageName = packageNode.get("packageName").asText();
+                        String packagePrice = packageNode.get("packagePrice").asText();
+                        String packageQty = packageNode.has("packageQty") ? packageNode.get("packageQty").asText() : "0";
+
+                        ticketPackage.setName(packageName);
+                        ticketPackage.setPrice(new BigDecimal(packagePrice));
+                        ticketPackage.setReleaseCount(Integer.parseInt(packageQty));
+
+                        // Parse and set start/end date times if not already set
+                        if (ticketPackage.getStartDateTime() == null) {
+                            ticketPackage.setStartDateTime(LocalDateTime.parse(event.getStartDate(), formatter));
+                        }
+                        if (ticketPackage.getEndDateTime() == null) {
+                            ticketPackage.setEndDateTime(LocalDateTime.parse(event.getEndDate(), formatter));
+                        }
+
+                        ticketPackageRepository.save(ticketPackage);
+                        log.info("Updated/Created ticket package: {}", packageName);
+                    }
+                }
+            } catch (Exception e) {
+                log.error("Error processing invoice JSON during update", e);
+                throw new RuntimeException("Failed to process ticket packages: " + e.getMessage());
+            }
+        }
+
+        // Reset field approvals since event was modified
+        event.resetFieldApprovals();
+        
+        event = eventRepository.save(event);
+
+        // Sync to external API if event is ACTIVE
+        if ("active".equals(event.getStatus())) {
+            try {
+                if (event.getExternalEventId() != null) {
+                    // Update existing event in external API
+                    Map<String, Object> externalResponse = spotSeekerApiService.updateEventInExternalApi(event.getExternalEventId(), event);
+                    log.info("Event updated in external API: {}", event.getExternalEventId());
+                    
+                    // Verify and update externalEventId if returned
+                    if (externalResponse != null && externalResponse.containsKey("id")) {
+                        String returnedId = externalResponse.get("id").toString();
+                        if (!returnedId.equals(event.getExternalEventId())) {
+                            event.setExternalEventId(returnedId);
+                            eventRepository.save(event);
+                            log.info("Updated externalEventId from response: {}", returnedId);
+                        }
+                    }
+                } else {
+                    // Create new event in external API if it doesn't exist yet
+                    Map<String, Object> externalResponse = spotSeekerApiService.createEventInExternalApi(event);
+                    log.info("Event created in external API (was missing externalEventId)");
+                    
+                    // Save the external event ID
+                    if (externalResponse != null && externalResponse.containsKey("id")) {
+                        event.setExternalEventId(externalResponse.get("id").toString());
+                        eventRepository.save(event);
+                        log.info("Saved externalEventId: {}", event.getExternalEventId());
+                    }
+                }
+            } catch (Exception e) {
+                log.error("Failed to sync event to external API", e);
+                // Continue anyway - local update succeeded
+            }
+        }
+
+        Map<String, Object> response = new HashMap<>();
+        response.put("success", true);
+        response.put("message", "Event updated successfully");
+        response.put("event", mapEventToResponse(event));
+
+        return response;
+    }
+
+    /**
      * Create event from external API format
      */
     @Transactional
@@ -310,11 +509,94 @@ public class EventService {
             throw new IllegalStateException("Only ACTIVE events can be synced to external API");
         }
 
+        // Check if event already has an external ID
+        if (event.getExternalEventId() != null && !event.getExternalEventId().isEmpty()) {
+            log.info("Event {} already has externalEventId: {}. Updating existing external event instead of creating new one.", 
+                    eventId, event.getExternalEventId());
+            
+            // Update the existing external event
+            Map<String, Object> response = spotSeekerApiService.updateEventInExternalApi(
+                    event.getExternalEventId(), event);
+            
+            if (response != null) {
+                log.info("✅ Successfully updated external event {} for local event {}", event.getExternalEventId(), eventId);
+                log.info("External API update response: {}", response);
+            } else {
+                log.warn("⚠️ External API returned null response when updating event {}", eventId);
+            }
+            
+            // No need to update externalEventId as it remains the same
+            return;
+        }
+
+        // If no external event ID exists, create a new event in external API
+        log.info("Event {} has no externalEventId. Creating new event in external API.", eventId);
         Map<String, Object> response = spotSeekerApiService.createEventInExternalApi(event);
 
-        if (response.containsKey("id")) {
-            event.setExternalEventId(response.get("id").toString());
-            eventRepository.save(event);
+        if (response != null) {
+            log.info("External API response keys: {}", response.keySet());
+            log.info("Full external API response: {}", response);
+            
+            // Try to find the event ID in various possible response structures
+            String externalEventId = null;
+            
+            // Check direct 'id' field
+            if (response.containsKey("id")) {
+                externalEventId = response.get("id").toString();
+                log.info("Found ID in direct field: {}", externalEventId);
+            }
+            // Check 'data.id' nested structure (SpotSeeker API format)
+            else if (response.containsKey("data")) {
+                Object dataObj = response.get("data");
+                log.info("Found 'data' field, type: {}", dataObj != null ? dataObj.getClass().getName() : "null");
+                
+                if (dataObj instanceof Map) {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> data = (Map<String, Object>) dataObj;
+                    log.info("Data map keys: {}", data.keySet());
+                    
+                    if (data.containsKey("id")) {
+                        externalEventId = data.get("id").toString();
+                        log.info("Found ID in data.id field: {}", externalEventId);
+                    }
+                }
+            }
+            // Check 'event.id' nested structure
+            else if (response.containsKey("event")) {
+                Object eventObj = response.get("event");
+                if (eventObj instanceof Map) {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> eventData = (Map<String, Object>) eventObj;
+                    if (eventData.containsKey("id")) {
+                        externalEventId = eventData.get("id").toString();
+                        log.info("Found ID in event.id field: {}", externalEventId);
+                    }
+                }
+            }
+            // Check 'result.id' nested structure
+            else if (response.containsKey("result")) {
+                Object resultObj = response.get("result");
+                if (resultObj instanceof Map) {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> result = (Map<String, Object>) resultObj;
+                    if (result.containsKey("id")) {
+                        externalEventId = result.get("id").toString();
+                        log.info("Found ID in result.id field: {}", externalEventId);
+                    }
+                }
+            }
+            
+            if (externalEventId != null && !externalEventId.isEmpty()) {
+                event.setExternalEventId(externalEventId);
+                event = eventRepository.save(event);
+                log.info("✅ Successfully created external event with ID {} for local event {}", externalEventId, eventId);
+            } else {
+                log.error("❌ Could not extract event ID from external API response. Response structure: {}", response);
+                throw new IllegalStateException("Failed to get external event ID from API response");
+            }
+        } else {
+            log.error("❌ External API returned null response for event {}", eventId);
+            throw new IllegalStateException("External API returned null response");
         }
     }
 
@@ -344,9 +626,22 @@ public class EventService {
         // Get all ticket packages for this event
         List<TicketPackage> ticketPackages = ticketPackageRepository.findByEvent(event);
 
+        // Check if event has at least one ticket package
+        if (ticketPackages.isEmpty()) {
+            event.setStatus("requires_changes");
+            event = eventRepository.save(event);
+            
+            Map<String, Object> response = new HashMap<>();
+            response.put("success", false);
+            response.put("message", "Event must have at least one ticket package before approval");
+            response.put("event", mapEventToResponse(event));
+            response.put("ticket_packages_count", 0);
+            return response;
+        }
+
         // Auto-approve all ticket packages when event is approved
         boolean allEventFieldsApproved = event.areAllFieldsApproved();
-        if (allEventFieldsApproved && !ticketPackages.isEmpty()) {
+        if (allEventFieldsApproved) {
             for (TicketPackage pkg : ticketPackages) {
                 pkg.setNameApproved(true);
                 pkg.setPriceApproved(true);
@@ -361,8 +656,8 @@ public class EventService {
         }
 
         // Check if all required fields are approved and all ticket packages are approved
-        boolean allTicketPackagesApproved = ticketPackages.isEmpty() ||
-                ticketPackages.stream().allMatch(TicketPackage::areAllFieldsApproved);
+        boolean allTicketPackagesApproved = ticketPackages.stream()
+                .allMatch(TicketPackage::areAllFieldsApproved);
 
         if (allEventFieldsApproved && allTicketPackagesApproved) {
             event.setStatus("active");
@@ -385,6 +680,7 @@ public class EventService {
                 : "Event marked as requires changes");
         response.put("event", mapEventToResponse(event));
         response.put("ticket_packages_count", ticketPackages.size());
+        response.put("ticket_packages_approved", allTicketPackagesApproved);
         return response;
     }
 
