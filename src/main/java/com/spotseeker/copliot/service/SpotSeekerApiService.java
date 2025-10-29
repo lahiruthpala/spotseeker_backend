@@ -1,9 +1,13 @@
 package com.spotseeker.copliot.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.spotseeker.copliot.dto.EventCreateDto;
 import com.spotseeker.copliot.exception.ExternalApiException;
 import com.spotseeker.copliot.model.Event;
 import com.spotseeker.copliot.model.TicketPackage;
+import com.spotseeker.copliot.repository.TicketPackageRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -18,6 +22,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.multipart.MultipartHttpServletRequest;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.Map;
 
 @Service
@@ -26,6 +31,8 @@ import java.util.Map;
 public class SpotSeekerApiService {
 
     private final RestTemplate restTemplate = new RestTemplate();
+    private final TicketPackageRepository ticketPackageRepository;
+    private final ObjectMapper objectMapper;
 
     @Value("${spotseeker.api.url}")
     private String apiUrl;
@@ -192,7 +199,13 @@ public class SpotSeekerApiService {
             body.add("featured", event.getFeatured() != null ? event.getFeatured().toString() : "false");
             body.add("free_seating", event.getFreeSeating() != null ? event.getFreeSeating().toString() : "true");
             body.add("venue", event.getVenueId());
-            body.add("invoice", "[]");
+
+            // Build invoice JSON from ticket packages
+            List<TicketPackage> ticketPackages = ticketPackageRepository.findByEvent(event);
+            String invoiceJson = buildInvoiceJson(ticketPackages);
+            body.add("invoice", invoiceJson);
+            log.info("Including {} ticket packages in invoice for external API", ticketPackages.size());
+
             body.add("sold_out_msg", event.getMessage() != null ? event.getMessage() : "");
             body.add("handling_cost", event.getHandlingCost() != null ? event.getHandlingCost() : "");
             body.add("handling_cost_perc", event.getHandlingCostPerc() != null ? event.getHandlingCostPerc().toString() : "false");
@@ -250,6 +263,57 @@ public class SpotSeekerApiService {
         } catch (Exception e) {
             log.error("Error creating event in external API", e);
             throw new ExternalApiException("Failed to create event: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Build invoice JSON from ticket packages
+     */
+    private String buildInvoiceJson(List<TicketPackage> ticketPackages) {
+        try {
+            ArrayNode invoiceArray = objectMapper.createArrayNode();
+
+            for (TicketPackage pkg : ticketPackages) {
+                if (pkg.getStatus() == TicketPackage.TicketStatus.ACTIVE) {
+                    ObjectNode packageNode = objectMapper.createObjectNode();
+                    packageNode.put("packageName", pkg.getName());
+                    packageNode.put("packageDesc", "");
+                    packageNode.put("packagePrice", pkg.getPrice().toString());
+                    packageNode.put("packageQty", pkg.getReleaseCount().toString());
+                    packageNode.put("packageAvailQty", pkg.getAvailableCount().toString());
+                    packageNode.put("packageResQty", "0");
+                    packageNode.put("packageAllocSeats", "");
+                    packageNode.put("packageAvailSeats", "");
+                    packageNode.put("packageFreeSeating", true);
+                    packageNode.put("sold_out", false);
+                    packageNode.put("promotions", false);
+                    packageNode.set("promotion", objectMapper.createArrayNode().add(
+                        objectMapper.createObjectNode()
+                            .put("promoCode", "")
+                            .put("discAmount", "")
+                            .put("discAmtIsPercentage", true)
+                            .put("isPerTicket", false)
+                            .put("minTickets", "")
+                            .put("minAmount", "")
+                            .put("maxTickets", "")
+                            .put("maxAmount", "")
+                            .put("startDateTime", "")
+                            .put("endDateTime", "")
+                            .put("isAutoApply", false)
+                            .put("redeems", "")
+                    ));
+                    packageNode.put("active", true);
+                    packageNode.put("deleted", false);
+                    packageNode.put("maxBuyTickets", 0);
+
+                    invoiceArray.add(packageNode);
+                }
+            }
+
+            return objectMapper.writeValueAsString(invoiceArray);
+        } catch (Exception e) {
+            log.error("Error building invoice JSON", e);
+            return "[]";
         }
     }
 

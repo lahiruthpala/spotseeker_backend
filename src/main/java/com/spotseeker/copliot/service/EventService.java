@@ -1,5 +1,7 @@
 package com.spotseeker.copliot.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.spotseeker.copliot.dto.*;
 import com.spotseeker.copliot.exception.ResourceNotFoundException;
 import com.spotseeker.copliot.model.*;
@@ -12,7 +14,10 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,8 +30,10 @@ public class EventService {
 
     private final EventRepository eventRepository;
     private final PartnerRepository partnerRepository;
+    private final TicketPackageRepository ticketPackageRepository;
     private final S3FileService s3FileService;
     private final SpotSeekerApiService spotSeekerApiService;
+    private final ObjectMapper objectMapper;
 
     /**
      * Get events for a partner (using external API structure)
@@ -122,6 +129,7 @@ public class EventService {
         String invitationCount = request.getParameter("invitation_count");
         String addonsFeature = request.getParameter("addons_feature");
         String analyticsIds = request.getParameter("analytics_ids");
+        String invoiceJson = request.getParameter("invoice");
 
         // Create Event entity with exact external API structure
         Event event = new Event();
@@ -189,13 +197,104 @@ public class EventService {
             // Continue without images - don't fail the entire request
         }
 
+        // Save event first to get ID for ticket packages
         event = eventRepository.save(event);
         
+        // Parse and create ticket packages from invoice parameter
+        List<TicketPackage> ticketPackages = new ArrayList<>();
+        if (invoiceJson != null && !invoiceJson.trim().isEmpty() && !invoiceJson.equals("[]")) {
+            try {
+                log.info("Parsing invoice JSON: {}", invoiceJson);
+                JsonNode invoiceArray = objectMapper.readTree(invoiceJson);
+
+                if (invoiceArray.isArray()) {
+                    DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
+                    for (JsonNode packageNode : invoiceArray) {
+                        // Skip if package is marked as deleted
+                        if (packageNode.has("deleted") && packageNode.get("deleted").asBoolean()) {
+                            continue;
+                        }
+
+                        // Skip if package is inactive
+                        if (packageNode.has("active") && !packageNode.get("active").asBoolean()) {
+                            continue;
+                        }
+
+                        String packageName = packageNode.has("packageName") ? packageNode.get("packageName").asText() : null;
+                        String packagePriceStr = packageNode.has("packagePrice") ? packageNode.get("packagePrice").asText() : "0";
+                        String packageQtyStr = packageNode.has("packageQty") ? packageNode.get("packageQty").asText() : "0";
+
+                        // Skip packages with empty or invalid data
+                        if (packageName == null || packageName.trim().isEmpty()) {
+                            continue;
+                        }
+
+                        TicketPackage ticketPackage = new TicketPackage();
+                        ticketPackage.setEvent(event);
+                        ticketPackage.setName(packageName);
+
+                        // Parse price
+                        try {
+                            BigDecimal price = new BigDecimal(packagePriceStr);
+                            ticketPackage.setPrice(price);
+                        } catch (NumberFormatException e) {
+                            log.warn("Invalid package price: {}, defaulting to 0", packagePriceStr);
+                            ticketPackage.setPrice(BigDecimal.ZERO);
+                        }
+
+                        // Parse quantity
+                        try {
+                            Integer quantity = Integer.parseInt(packageQtyStr);
+                            ticketPackage.setReleaseCount(quantity);
+                        } catch (NumberFormatException e) {
+                            log.warn("Invalid package quantity: {}, defaulting to 0", packageQtyStr);
+                            ticketPackage.setReleaseCount(0);
+                        }
+
+                        ticketPackage.setSoldCount(0);
+
+                        // Use event start and end dates for ticket package dates
+                        try {
+                            LocalDateTime start = LocalDateTime.parse(startDate, formatter);
+                            LocalDateTime end = LocalDateTime.parse(endDate, formatter);
+                            ticketPackage.setStartDateTime(start);
+                            ticketPackage.setEndDateTime(end);
+                        } catch (Exception e) {
+                            log.error("Error parsing dates for ticket package", e);
+                            // Use current time as fallback
+                            ticketPackage.setStartDateTime(LocalDateTime.now());
+                            ticketPackage.setEndDateTime(LocalDateTime.now().plusDays(1));
+                        }
+
+                        ticketPackage.setStatus(TicketPackage.TicketStatus.PENDING_APPROVAL);
+
+                        ticketPackages.add(ticketPackage);
+                        log.info("Created ticket package: {} - Price: {} - Quantity: {}",
+                                packageName, ticketPackage.getPrice(), ticketPackage.getReleaseCount());
+                    }
+                }
+
+                // Save all ticket packages
+                if (!ticketPackages.isEmpty()) {
+                    ticketPackageRepository.saveAll(ticketPackages);
+                    log.info("Saved {} ticket packages for event {}", ticketPackages.size(), event.getId());
+                }
+
+            } catch (Exception e) {
+                log.error("Error parsing invoice JSON", e);
+                // Continue without ticket packages - don't fail the entire request
+            }
+        } else {
+            log.info("No invoice data provided or empty array");
+        }
+
         Map<String, Object> response = new HashMap<>();
         response.put("success", true);
         response.put("message", "Event created successfully");
         response.put("event", mapEventToResponse(event));
-        
+        response.put("ticket_packages_created", ticketPackages.size());
+
         return response;
     }
 
@@ -242,13 +341,36 @@ public class EventService {
         event.setReviewedAt(LocalDateTime.now());
         event.setReviewedBy(adminId);
 
-        // Check if all required fields are approved
-        if (event.areAllFieldsApproved()) {
+        // Get all ticket packages for this event
+        List<TicketPackage> ticketPackages = ticketPackageRepository.findByEvent(event);
+
+        // Auto-approve all ticket packages when event is approved
+        boolean allEventFieldsApproved = event.areAllFieldsApproved();
+        if (allEventFieldsApproved && !ticketPackages.isEmpty()) {
+            for (TicketPackage pkg : ticketPackages) {
+                pkg.setNameApproved(true);
+                pkg.setPriceApproved(true);
+                pkg.setReleaseCountApproved(true);
+                pkg.setDateTimeApproved(true);
+                pkg.setStatus(TicketPackage.TicketStatus.ACTIVE);
+                pkg.setReviewedAt(LocalDateTime.now());
+                pkg.setReviewedBy(adminId);
+            }
+            ticketPackageRepository.saveAll(ticketPackages);
+            log.info("Auto-approved {} ticket packages for event {}", ticketPackages.size(), eventId);
+        }
+
+        // Check if all required fields are approved and all ticket packages are approved
+        boolean allTicketPackagesApproved = ticketPackages.isEmpty() ||
+                ticketPackages.stream().allMatch(TicketPackage::areAllFieldsApproved);
+
+        if (allEventFieldsApproved && allTicketPackagesApproved) {
             event.setStatus("active");
             try {
                 syncEventToExternalApi(eventId);
             } catch (Exception e) {
                 log.error("Failed to sync event to external API", e);
+                throw e; // Re-throw to indicate failure
             }
         } else {
             event.setStatus("requires_changes");
@@ -262,6 +384,7 @@ public class EventService {
                 ? "Event approved and synced to external API successfully"
                 : "Event marked as requires changes");
         response.put("event", mapEventToResponse(event));
+        response.put("ticket_packages_count", ticketPackages.size());
         return response;
     }
 
