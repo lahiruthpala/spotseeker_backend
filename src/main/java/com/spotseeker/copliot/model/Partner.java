@@ -29,6 +29,32 @@ public class Partner {
     @Column(name = "business_email")
     private String businessEmail;
 
+    // Registration Fields (migrated from partner_registration_requests)
+    @Column(name = "registration_status")
+    @Enumerated(EnumType.STRING)
+    private RegistrationStatus registrationStatus = RegistrationStatus.EMAIL_SUBMITTED;
+
+    @Column(name = "email_verified")
+    private Boolean emailVerified = false;
+
+    @Column(name = "mobile_verified")
+    private Boolean mobileVerified = false;
+
+    @Column(name = "otp_verified")
+    private Boolean otpVerified = false;
+
+    @Column(name = "admin_notes", columnDefinition = "TEXT")
+    private String adminNotes;
+
+    @Column(name = "rejection_reason", columnDefinition = "TEXT")
+    private String rejectionReason;
+
+    @Column(name = "approved_by")
+    private Long approvedBy;
+
+    @Column(name = "approved_at")
+    private LocalDateTime approvedAt;
+
     @Column(name = "registered_address", columnDefinition = "TEXT")
     private String registeredAddress;
 
@@ -107,6 +133,15 @@ public class Partner {
 
     public enum OnboardingStep {
         COMPANY_PROFILE, ORGANIZER_INFO, AGREEMENT, COMPLETE
+    }
+
+    public enum RegistrationStatus {
+        EMAIL_SUBMITTED,
+        MOBILE_SUBMITTED,
+        OTP_VERIFIED,
+        PENDING_APPROVAL,
+        APPROVED,
+        REJECTED
     }
 
     @PrePersist

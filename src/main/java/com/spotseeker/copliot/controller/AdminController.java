@@ -2,6 +2,7 @@ package com.spotseeker.copliot.controller;
 
 import com.spotseeker.copliot.dto.PartnerApprovalDto;
 import com.spotseeker.copliot.dto.PartnerRegistrationResponseDto;
+import com.spotseeker.copliot.model.Partner;
 import com.spotseeker.copliot.model.PartnerRegistrationRequest;
 import com.spotseeker.copliot.model.User;
 import com.spotseeker.copliot.model.Event;
@@ -47,18 +48,24 @@ public class AdminController {
             @RequestParam(defaultValue = "10") int limit) {
 
         Pageable pageable = PageRequest.of(page, limit);
-        Page<User> users;
+        Page<Partner> partners;
 
         if (status != null) {
-            User.UserStatus userStatus = User.UserStatus.valueOf(status.toUpperCase());
-            users = userRepository.findByStatus(userStatus, pageable);
+            // try to interpret status as Partner.RegistrationStatus
+            try {
+                Partner.RegistrationStatus regStatus = Partner.RegistrationStatus.valueOf(status.toUpperCase());
+                partners = partnerRepository.findByRegistrationStatus(regStatus, pageable);
+            } catch (IllegalArgumentException ex) {
+                // fallback: return empty page if status not recognized
+                partners = Page.empty(pageable);
+            }
         } else {
-            users = userRepository.findAll(pageable);
+            partners = partnerRepository.findAll(pageable);
         }
 
         Map<String, Object> response = new HashMap<>();
-        response.put("partners", users.getContent());
-        response.put("total", users.getTotalElements());
+        response.put("partners", partners.getContent());
+        response.put("total", partners.getTotalElements());
         response.put("page", page);
         response.put("limit", limit);
 
