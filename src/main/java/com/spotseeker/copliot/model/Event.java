@@ -38,7 +38,7 @@ public class Event {
     @Column(name = "end_date")
     private String endDate; // "2025-10-28 18:00"
 
-    private String status; // "draft", "pending_approval", "active", "inactive"
+    private String status; // "draft", "pending", "ongoing", "complete", "presale", "soldout", "cancelled", "closed", "postponed"
 
     @Column(name = "created_at")
     private LocalDateTime createdAt;
@@ -143,7 +143,7 @@ public class Event {
         createdAt = LocalDateTime.now();
         updatedAt = LocalDateTime.now();
         if (status == null) {
-            status = "pending_approval";
+            status = "pending";
         }
     }
 
@@ -181,7 +181,7 @@ public class Event {
         this.bannerImgApproved = false;
         this.thumbnailImgApproved = false;
         this.trailerUrlApproved = false;
-        this.status = "pending_approval";
+    this.status = "pending";
         this.reviewedAt = null;
         this.reviewedBy = null;
     }

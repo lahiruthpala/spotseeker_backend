@@ -88,8 +88,8 @@ public class EventService {
         Event event = eventRepository.findByIdAndPartner(eventId, partner)
                 .orElseThrow(() -> new ResourceNotFoundException("Event not found"));
 
-        // If event is ACTIVE and has externalEventId, delete from external API
-        if ("active".equals(event.getStatus()) && event.getExternalEventId() != null) {
+        // If event is in an active/syncable state and has externalEventId, delete from external API
+        if (isEventStatusActive(event.getStatus()) && event.getExternalEventId() != null) {
             try {
                 spotSeekerApiService.deleteEvent(event.getExternalEventId());
             } catch (Exception e) {
@@ -256,8 +256,8 @@ public class EventService {
         
         event = eventRepository.save(event);
 
-        // Sync to external API if event is ACTIVE
-        if ("active".equals(event.getStatus())) {
+        // Sync to external API if event is in an active/syncable state
+        if (isEventStatusActive(event.getStatus())) {
             try {
                 if (event.getExternalEventId() != null) {
                     // Update existing event in external API
@@ -354,7 +354,7 @@ public class EventService {
         event.setInvitationCount(invitationCount);
         event.setAddonsFeature(Boolean.parseBoolean(addonsFeature));
         event.setAnalyticsIds(analyticsIds);
-        event.setStatus("pending_approval");
+    event.setStatus("pending");
 
         // Handle file uploads
         log.info("Processing multipart request, file map: {}", request.getFileMap().keySet());
@@ -505,8 +505,8 @@ public class EventService {
         Event event = eventRepository.findById(eventId)
                 .orElseThrow(() -> new ResourceNotFoundException("Event not found"));
 
-        if (!"active".equals(event.getStatus())) {
-            throw new IllegalStateException("Only ACTIVE events can be synced to external API");
+        if (!isEventStatusActive(event.getStatus())) {
+            throw new IllegalStateException("Only ACTIVE (ongoing/presale/soldout) events can be synced to external API");
         }
 
         // Check if event already has an external ID
@@ -521,6 +521,29 @@ public class EventService {
             if (response != null) {
                 log.info("✅ Successfully updated external event {} for local event {}", event.getExternalEventId(), eventId);
                 log.info("External API update response: {}", response);
+                
+                // If external response contains a status, map it to local status and persist
+                try {
+                    Object dataObj = response.get("data");
+                    if (dataObj instanceof Map) {
+                        @SuppressWarnings("unchecked")
+                        Map<String, Object> data = (Map<String, Object>) dataObj;
+                        Object extStatusObj = data.get("status");
+                        if (extStatusObj != null) {
+                            String mapped = mapExternalStatusToLocal(extStatusObj.toString());
+                            if (mapped != null && !mapped.equals(event.getStatus())) {
+                                event.setStatus(mapped);
+                                event = eventRepository.save(event);
+                                log.info("Updated local event status to '{}' based on external status '{}'", mapped, extStatusObj.toString());
+                            }
+                        }
+                    }
+                } catch (Exception e) {
+                    log.warn("Failed to map external status on update response", e);
+                }
+
+                // Extract and save ticket package IDs from response
+                extractAndSavePackageIds(response, event);
             } else {
                 log.warn("⚠️ External API returned null response when updating event {}", eventId);
             }
@@ -590,6 +613,29 @@ public class EventService {
                 event.setExternalEventId(externalEventId);
                 event = eventRepository.save(event);
                 log.info("✅ Successfully created external event with ID {} for local event {}", externalEventId, eventId);
+                
+                // If external response contains a status, map it to local status and persist
+                try {
+                    Object dataObj = response.get("data");
+                    if (dataObj instanceof Map) {
+                        @SuppressWarnings("unchecked")
+                        Map<String, Object> data = (Map<String, Object>) dataObj;
+                        Object extStatusObj = data.get("status");
+                        if (extStatusObj != null) {
+                            String mapped = mapExternalStatusToLocal(extStatusObj.toString());
+                            if (mapped != null && !mapped.equals(event.getStatus())) {
+                                event.setStatus(mapped);
+                                event = eventRepository.save(event);
+                                log.info("Updated local event status to '{}' based on external status '{}'", mapped, extStatusObj.toString());
+                            }
+                        }
+                    }
+                } catch (Exception e) {
+                    log.warn("Failed to map external status on create response", e);
+                }
+
+                // Extract and save ticket package IDs from response
+                extractAndSavePackageIds(response, event);
             } else {
                 log.error("❌ Could not extract event ID from external API response. Response structure: {}", response);
                 throw new IllegalStateException("Failed to get external event ID from API response");
@@ -598,6 +644,151 @@ public class EventService {
             log.error("❌ External API returned null response for event {}", eventId);
             throw new IllegalStateException("External API returned null response");
         }
+    }
+
+    /**
+     * Extract ticket package IDs from external API response and save them to local database
+     */
+    private void extractAndSavePackageIds(Map<String, Object> response, Event event) {
+        try {
+            // Get the data object from response
+            Object dataObj = response.get("data");
+            if (!(dataObj instanceof Map)) {
+                log.warn("Response does not contain 'data' map, cannot extract package IDs");
+                return;
+            }
+            
+            @SuppressWarnings("unchecked")
+            Map<String, Object> data = (Map<String, Object>) dataObj;
+            
+            // Get the packages array - try both 'ticket_packages' and 'invoice' field names
+            Object packagesObj = data.get("ticket_packages");
+            if (packagesObj == null) {
+                packagesObj = data.get("invoice");
+            }
+            
+            if (!(packagesObj instanceof List)) {
+                log.warn("Response data does not contain 'ticket_packages' or 'invoice' array, cannot extract package IDs");
+                log.warn("Available keys in data: {}", data.keySet());
+                return;
+            }
+            
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> externalPackages = (List<Map<String, Object>>) packagesObj;
+            
+            // Get local ticket packages for this event (only ACTIVE ones)
+            List<TicketPackage> localPackages = ticketPackageRepository.findByEvent(event).stream()
+                    .filter(pkg -> pkg.getStatus() == TicketPackage.TicketStatus.ACTIVE)
+                    .toList();
+            
+            log.info("Processing {} external packages and {} local packages", 
+                    externalPackages.size(), localPackages.size());
+            
+            // Match external packages with local packages by name and update external IDs
+            int matchedCount = 0;
+            int skippedCount = 0;
+            
+            for (Map<String, Object> externalPkg : externalPackages) {
+                // Try both 'name' and 'packageName' fields
+                String externalPackageName = (String) externalPkg.get("name");
+                if (externalPackageName == null) {
+                    externalPackageName = (String) externalPkg.get("packageName");
+                }
+                
+                Object externalIdObj = externalPkg.get("id");
+                
+                if (externalPackageName == null || externalIdObj == null) {
+                    log.warn("External package missing name or id: {}", externalPkg);
+                    continue;
+                }
+                
+                String externalPackageId = externalIdObj.toString();
+                
+                // Find matching local package by name
+                for (TicketPackage localPkg : localPackages) {
+                    if (localPkg.getName().equals(externalPackageName)) {
+                        // Only update if external ID is not already set
+                        if (localPkg.getExternalPackageId() == null || localPkg.getExternalPackageId().isEmpty()) {
+                            localPkg.setExternalPackageId(externalPackageId);
+                            ticketPackageRepository.save(localPkg);
+                            matchedCount++;
+                            log.info("✅ Saved NEW external package ID {} for local package: {}", 
+                                    externalPackageId, localPkg.getName());
+                        } else if (localPkg.getExternalPackageId().equals(externalPackageId)) {
+                            // ID matches - this is expected for updates
+                            skippedCount++;
+                            log.info("⏭️ External package ID already correct for: {} (ID: {})", 
+                                    localPkg.getName(), externalPackageId);
+                        } else {
+                            // ID mismatch - this might indicate a problem
+                            log.warn("⚠️ External package ID mismatch for: {}. Local: {}, External: {}", 
+                                    localPkg.getName(), localPkg.getExternalPackageId(), externalPackageId);
+                        }
+                        break; // Found match, move to next external package
+                    }
+                }
+            }
+            
+            log.info("✅ Package ID sync complete: {} new IDs saved, {} already correct, {} total external packages", 
+                    matchedCount, skippedCount, externalPackages.size());
+            
+        } catch (Exception e) {
+            log.error("Error extracting package IDs from response", e);
+            // Don't throw exception - package ID sync is not critical enough to fail the whole operation
+        }
+    }
+
+    /**
+     * Map external API event status to local event status strings used in this system.
+     * Returns null if no sensible mapping exists.
+     */
+    private String mapExternalStatusToLocal(String externalStatus) {
+        if (externalStatus == null) return null;
+        String s = externalStatus.trim().toLowerCase();
+        switch (s) {
+            case "pending":
+            case "draft":
+                return "pending"; // not published yet
+
+            case "presale":
+            case "on_sale":
+                return "presale";
+
+            case "ongoing":
+                return "ongoing"; // event active / tickets selling
+
+            case "soldout":
+            case "sold_out":
+                return "soldout";
+
+            case "complete":
+                return "complete"; // finished
+
+            case "closed":
+                return "closed";
+
+            case "cancelled":
+            case "canceled":
+                return "cancelled";
+
+            case "postponed":
+                return "postponed"; // requires re-approval / reschedule
+
+            default:
+                // Unknown external status - do not change local state by default
+                log.debug("Unmapped external status '{}' received; leaving local status unchanged", externalStatus);
+                return null;
+        }
+    }
+
+    /**
+     * Return true when the given local status represents an "active/syncable" event state
+     * (i.e. events that should be synced to the external API).
+     */
+    private boolean isEventStatusActive(String status) {
+        if (status == null) return false;
+        String s = status.trim().toLowerCase();
+        return "ongoing".equals(s) || "presale".equals(s) || "soldout".equals(s) || "on_sale".equals(s);
     }
 
     /**
@@ -628,7 +819,8 @@ public class EventService {
 
         // Check if event has at least one ticket package
         if (ticketPackages.isEmpty()) {
-            event.setStatus("requires_changes");
+            // mark as pending since it needs ticket packages
+            event.setStatus("pending");
             event = eventRepository.save(event);
             
             Map<String, Object> response = new HashMap<>();
@@ -639,17 +831,24 @@ public class EventService {
             return response;
         }
 
-        // Auto-approve all ticket packages when event is approved
+    // Auto-approve all ticket packages when event is approved
         boolean allEventFieldsApproved = event.areAllFieldsApproved();
         if (allEventFieldsApproved) {
             for (TicketPackage pkg : ticketPackages) {
-                pkg.setNameApproved(true);
-                pkg.setPriceApproved(true);
-                pkg.setReleaseCountApproved(true);
-                pkg.setDateTimeApproved(true);
-                pkg.setStatus(TicketPackage.TicketStatus.ACTIVE);
-                pkg.setReviewedAt(LocalDateTime.now());
-                pkg.setReviewedBy(adminId);
+                // Only auto-approve packages that are still pending approval
+                // Skip packages that are already ACTIVE (already synced to external API)
+                if (pkg.getStatus() == TicketPackage.TicketStatus.PENDING_APPROVAL) {
+                    pkg.setNameApproved(true);
+                    pkg.setPriceApproved(true);
+                    pkg.setReleaseCountApproved(true);
+                    pkg.setDateTimeApproved(true);
+                    pkg.setStatus(TicketPackage.TicketStatus.ACTIVE);
+                    pkg.setReviewedAt(LocalDateTime.now());
+                    pkg.setReviewedBy(adminId);
+                    log.info("Auto-approved ticket package: {} (was PENDING_APPROVAL)", pkg.getName());
+                } else {
+                    log.info("Skipping auto-approval for package: {} (status: {})", pkg.getName(), pkg.getStatus());
+                }
             }
             ticketPackageRepository.saveAll(ticketPackages);
             log.info("Auto-approved {} ticket packages for event {}", ticketPackages.size(), eventId);
@@ -660,7 +859,8 @@ public class EventService {
                 .allMatch(TicketPackage::areAllFieldsApproved);
 
         if (allEventFieldsApproved && allTicketPackagesApproved) {
-            event.setStatus("active");
+            // mark event as an active/ongoing event
+            event.setStatus("ongoing");
             try {
                 syncEventToExternalApi(eventId);
             } catch (Exception e) {
@@ -668,16 +868,16 @@ public class EventService {
                 throw e; // Re-throw to indicate failure
             }
         } else {
-            event.setStatus("requires_changes");
+            event.setStatus("pending");
         }
 
         event = eventRepository.save(event);
         
-        Map<String, Object> response = new HashMap<>();
-        response.put("success", true);
-        response.put("message", event.getStatus().equals("active") 
-                ? "Event approved and synced to external API successfully"
-                : "Event marked as requires changes");
+    Map<String, Object> response = new HashMap<>();
+    response.put("success", true);
+    response.put("message", isEventStatusActive(event.getStatus())
+        ? "Event approved and synced to external API successfully"
+        : "Event marked as pending changes");
         response.put("event", mapEventToResponse(event));
         response.put("ticket_packages_count", ticketPackages.size());
         response.put("ticket_packages_approved", allTicketPackagesApproved);

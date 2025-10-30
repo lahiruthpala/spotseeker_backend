@@ -276,6 +276,16 @@ public class SpotSeekerApiService {
             for (TicketPackage pkg : ticketPackages) {
                 if (pkg.getStatus() == TicketPackage.TicketStatus.ACTIVE) {
                     ObjectNode packageNode = objectMapper.createObjectNode();
+                    
+                    // If package has external ID, include it so external API updates instead of creates
+                    if (pkg.getExternalPackageId() != null && !pkg.getExternalPackageId().isEmpty()) {
+                        packageNode.put("id", pkg.getExternalPackageId());
+                        log.info("Including external package ID {} for package: {}", 
+                                pkg.getExternalPackageId(), pkg.getName());
+                    } else {
+                        log.info("No external package ID for package: {} - will be created", pkg.getName());
+                    }
+                    
                     packageNode.put("packageName", pkg.getName());
                     packageNode.put("packageDesc", "");
                     packageNode.put("packagePrice", pkg.getPrice().toString());
