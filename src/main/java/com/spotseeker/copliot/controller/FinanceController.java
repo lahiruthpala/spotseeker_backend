@@ -18,7 +18,7 @@ import java.util.Map;
 @Slf4j
 public class FinanceController {
 
-    private final FinanceService financeService; // Add this
+    private final FinanceService financeService;
 
     @GetMapping("/{id}")
     public ResponseEntity<Map<String, Object>> getEventById(

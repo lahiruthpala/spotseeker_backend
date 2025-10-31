@@ -42,4 +42,13 @@ public class FinanceService {
         Map<String, Object> response = spotSeekerApiService.getBasicStats(id, managerToken);
         return response;
     }
+
+    /**
+     * Get basic finance of a manager (using external API structure)
+     */
+    public List<Map<String, Object>> getBasicFinanceByManager(String managerToken) {
+        List<Map<String, Object>> response = spotSeekerApiService.getBasicFinanceByManager(managerToken);
+        return response;
+    }
+
 }
