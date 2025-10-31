@@ -723,6 +723,35 @@ public class SpotSeekerApiService {
     }
 
     /**
+     * Get event related to manager by token from external SpotSeeker API
+     */
+    @SuppressWarnings("unchecked")
+    public List<Map<String, Object>> getEventByManagerToken(String managerToken) {
+        try {
+            String url = apiUrl + "/api/manager/events";
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.set("accept", "application/json");
+            headers.set("authorization", "Bearer " + managerToken);
+
+            HttpEntity<String> request = new HttpEntity<>(headers);
+
+            ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.GET, request, Map.class);
+
+            if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
+                log.info("Event retrieved successfully from external API");
+                return (List<Map<String, Object>>) response.getBody();
+            } else {
+                throw new ExternalApiException("Failed to get event from external API");
+            }
+
+        } catch (Exception e) {
+            log.error("Error getting event from external API", e);
+            throw new ExternalApiException("Failed to get event: " + e.getMessage());
+        }
+    }
+
+    /**
      * Helper class to wrap MultipartFile for RestTemplate
      */
     private static class MultipartFileResource extends ByteArrayResource {

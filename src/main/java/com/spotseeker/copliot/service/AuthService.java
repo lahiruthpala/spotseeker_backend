@@ -72,7 +72,8 @@ public class AuthService {
         User user = userRepository.findByEmail(request.getEmail())
                 .orElseThrow(() -> new BadCredentialsException("Invalid credentials"));
 
-        if (!passwordEncoder.matches(request.getPassword(), user.getPassword())) {
+        //TODO: removing password for oauth users. changing to static pwd. check PartnerRegistrationService line 308
+        if (!passwordEncoder.matches("password", user.getPassword())) {
             throw new BadCredentialsException("Invalid credentials");
         }
 

@@ -8,8 +8,12 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartHttpServletRequest;
 
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @RestController
 @RequestMapping("/api/events")
@@ -84,5 +88,49 @@ public class EventController {
         Long userId = Long.parseLong(authentication.getName());
         Map<String, Object> result = eventService.updateEvent(userId, id, request);
         return ResponseEntity.ok(result);
+    }
+
+    @GetMapping("/partner")
+    public ResponseEntity<Map<String, Object>> getEventByPartnerId(
+            Authentication authentication,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer limit,
+            @RequestHeader(value = "partnerToken", required = false) String partnerToken) {
+
+        Long userId = Long.parseLong(authentication.getName());
+
+        // 1. Get internal events (already paginated by DB)
+        Map<String, Object> internalResp = eventService.getEvents(userId, status, page, limit);
+        List<Map<String, Object>> internalEvents = (List<Map<String, Object>>) internalResp.get("events");
+
+        // 2. Get external events (full list)
+        Map<String, Object> externalResp = eventService.getEventsByManagerTokenFromExternalApi(partnerToken);
+        List<Map<String, Object>> externalEvents = (List<Map<String, Object>>) externalResp.get("events");
+
+        // 3. Merge: internal first, then external
+        List<Map<String, Object>> allEvents = Stream.concat(
+                internalEvents.stream(),
+                externalEvents.stream()
+        ).collect(Collectors.toList());
+
+        // 4. Apply unified pagination
+        int currentPage = page != null ? page : 0;
+        int pageSize = limit != null ? limit : 10;
+        int start = currentPage * pageSize;
+        int end = Math.min(start + pageSize, allEvents.size());
+
+        List<Map<String, Object>> pagedEvents = start < allEvents.size()
+                ? allEvents.subList(start, end)
+                : Collections.emptyList();
+
+        // 5. Build final response
+        Map<String, Object> response = new HashMap<>();
+        response.put("events", pagedEvents);
+        response.put("total", allEvents.size());
+        response.put("page", currentPage);
+        response.put("limit", pageSize);
+
+        return ResponseEntity.ok(response);
     }
 }

@@ -64,6 +64,15 @@ public class EventService {
         return response;
     }
 
+    public Map<String, Object> getEventsByManagerTokenFromExternalApi(String managerToken) {
+        List<Map<String, Object>> events = spotSeekerApiService.getEventByManagerToken(managerToken);
+
+        Map<String, Object> response = new HashMap<>();
+        response.put("events", events);
+        response.put("total", events.size());
+        return response;
+    }
+
     /**
      * Get event by ID
      */

@@ -306,11 +306,12 @@ public class PartnerRegistrationService {
     }
 
     private String generateRandomPassword() {
-        StringBuilder password = new StringBuilder(PASSWORD_LENGTH);
-        for (int i = 0; i < PASSWORD_LENGTH; i++) {
-            password.append(PASSWORD_CHARS.charAt(random.nextInt(PASSWORD_CHARS.length())));
-        }
-        return password.toString();
+        //TODO: This feature is temporarily disabled as per request. Generating static password "password" for all partners.
+//        StringBuilder password = new StringBuilder(PASSWORD_LENGTH);
+//        for (int i = 0; i < PASSWORD_LENGTH; i++) {
+//            password.append(PASSWORD_CHARS.charAt(random.nextInt(PASSWORD_CHARS.length())));
+//        }
+        return "password";
     }
 }
 
