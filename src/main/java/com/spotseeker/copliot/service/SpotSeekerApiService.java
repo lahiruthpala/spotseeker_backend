@@ -12,6 +12,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.*;
 import org.springframework.stereotype.Service;
@@ -22,6 +23,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.multipart.MultipartHttpServletRequest;
 
 import java.io.IOException;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -736,13 +738,24 @@ public class SpotSeekerApiService {
 
             HttpEntity<String> request = new HttpEntity<>(headers);
 
-            ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.GET, request, Map.class);
+            ResponseEntity<Map<String, Object>> response =
+                    restTemplate.exchange(url, HttpMethod.GET, request,
+                            new ParameterizedTypeReference<Map<String, Object>>() {});
 
             if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
-                log.info("Event retrieved successfully from external API");
-                return (List<Map<String, Object>>) response.getBody();
+                Map<String, Object> body = response.getBody();
+
+                // Extract the actual list from the key "events"
+                Object eventsObj = body.get("data");
+
+                if (eventsObj instanceof List<?>) {
+                    return (List<Map<String, Object>>) eventsObj;
+                } else {
+                    log.warn("External API response does not contain 'events' list: {}", body);
+                    return Collections.emptyList();
+                }
             } else {
-                throw new ExternalApiException("Failed to get event from external API");
+                throw new ExternalApiException("Failed to get event from external API: " + response.getStatusCode());
             }
 
         } catch (Exception e) {

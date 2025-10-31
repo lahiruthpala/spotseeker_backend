@@ -3,6 +3,7 @@ package com.spotseeker.copliot.controller;
 import com.spotseeker.copliot.service.EventService;
 import com.spotseeker.copliot.service.SpotSeekerApiService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -18,6 +19,7 @@ import java.util.stream.Stream;
 @RestController
 @RequestMapping("/api/events")
 @RequiredArgsConstructor
+@Slf4j
 public class EventController {
 
     private final EventService eventService;
@@ -104,19 +106,33 @@ public class EventController {
         Map<String, Object> internalResp = eventService.getEvents(userId, status, page, limit);
         List<Map<String, Object>> internalEvents = (List<Map<String, Object>>) internalResp.get("events");
 
-        // 2. Get external events (full list)
-        Map<String, Object> externalResp = eventService.getEventsByManagerTokenFromExternalApi(partnerToken);
-        List<Map<String, Object>> externalEvents = (List<Map<String, Object>>) externalResp.get("events");
+        // 2. External
+        List<Map<String, Object>> externalEvents = Collections.emptyList();
+        try {
+            Map<String, Object> externalResp = eventService.getEventsByManagerTokenFromExternalApi(partnerToken);
+            log.info("External API wrapper keys: {}", externalResp.keySet());
 
-        // 3. Merge: internal first, then external
+            Object dataObj = externalResp.get("data");
+            if (dataObj instanceof List<?>) {
+                externalEvents = (List<Map<String, Object>>) dataObj;
+                log.info("External events loaded: {}", externalEvents.size());
+            } else {
+                log.warn("External 'data' is null or not List: {}", dataObj);
+            }
+        } catch (Exception e) {
+            log.error("Failed to load external events", e);
+        }
+
+        log.info("Fetched → Internal: {} | External: {}", internalEvents.size(), externalEvents.size());
+
+        // 3. Merge & Paginate
         List<Map<String, Object>> allEvents = Stream.concat(
                 internalEvents.stream(),
                 externalEvents.stream()
         ).collect(Collectors.toList());
 
-        // 4. Apply unified pagination
-        int currentPage = page != null ? page : 0;
-        int pageSize = limit != null ? limit : 10;
+        int currentPage = Math.max(0, page != null ? page : 0);
+        int pageSize = Math.max(1, limit != null ? limit : 10);
         int start = currentPage * pageSize;
         int end = Math.min(start + pageSize, allEvents.size());
 
@@ -124,7 +140,6 @@ public class EventController {
                 ? allEvents.subList(start, end)
                 : Collections.emptyList();
 
-        // 5. Build final response
         Map<String, Object> response = new HashMap<>();
         response.put("events", pagedEvents);
         response.put("total", allEvents.size());
