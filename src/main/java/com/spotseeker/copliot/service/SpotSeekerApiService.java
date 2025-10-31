@@ -764,6 +764,43 @@ public class SpotSeekerApiService {
         }
     }
 
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> getBasicStats(String id, String managerToken) {
+        try {
+            String url = apiUrl + "/api/event/stats/" + id;
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.set("accept", "application/json");
+            headers.set("authorization", "Bearer " + managerToken);
+
+            HttpEntity<String> request = new HttpEntity<>(headers);
+
+            ResponseEntity<Map<String, Object>> response =
+                    restTemplate.exchange(url, HttpMethod.GET, request,
+                            new ParameterizedTypeReference<Map<String, Object>>() {});
+
+            if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
+                Map<String, Object> body = response.getBody();
+
+                // Extract the actual list from the key "events"
+                Object eventsObj = body.get("data");
+
+                if (eventsObj instanceof Map<?,?>) {
+                    return (Map<String, Object>) eventsObj;
+                } else {
+                    log.warn("External API response does not contain 'data' map: {}", body);
+                    return Collections.emptyMap();
+                }
+            } else {
+                throw new ExternalApiException("Failed to get event from external API: " + response.getStatusCode());
+            }
+
+        } catch (Exception e) {
+            log.error("Error getting event from external API", e);
+            throw new ExternalApiException("Failed to get event: " + e.getMessage());
+        }
+    }
+
     /**
      * Helper class to wrap MultipartFile for RestTemplate
      */
