@@ -34,6 +34,7 @@ public class BankDetailsController {
         BankDetails saved = bankDetailsRepository.save(entity);
 
         BankDetailsDto response = new BankDetailsDto(
+                saved.getId(),
                 saved.getBankName(),
                 saved.getPartnerId(),
                 saved.getAccountNumber(),
@@ -48,6 +49,7 @@ public class BankDetailsController {
     public ResponseEntity<BankDetailsDto> getBankDetailsByPartner(Authentication authentication) {
         return bankDetailsRepository.findByPartnerId(Long.parseLong(authentication.getName()))
                 .map(b -> new BankDetailsDto(
+                        b.getId(),
                         b.getBankName(),
                         b.getPartnerId(),
                         b.getAccountNumber(),
@@ -55,9 +57,25 @@ public class BankDetailsController {
                         b.getBranch()
                 ))
                 .map(ResponseEntity::ok)
-                .orElse(ResponseEntity.status(HttpStatus.NOT_FOUND).build());
+                .orElse(ResponseEntity.noContent().build());
     }
 
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> deleteBankDetailsByPartner(Authentication authentication, @PathVariable Long id) {
+        Long partnerId = Long.parseLong(authentication.getName());
 
+        return bankDetailsRepository.findById(id)
+                .map(bankDetails -> {
+                    if (!bankDetails.getPartnerId().equals(partnerId)) {
+                        log.warn("Partner {} attempted to delete bank details belonging to another partner: {}", partnerId, bankDetails.getPartnerId());
+                        return new ResponseEntity<Void>(HttpStatus.NOT_FOUND);
+                    }
 
+                    bankDetailsRepository.delete(bankDetails);
+                    log.info("Bank details with ID {} successfully deleted by partner {}", id, partnerId);
+
+                    return new ResponseEntity<Void>(HttpStatus.OK);
+                })
+                .orElse(new ResponseEntity<Void>(HttpStatus.NOT_FOUND)); // Resource ID not found
+    }
 }
