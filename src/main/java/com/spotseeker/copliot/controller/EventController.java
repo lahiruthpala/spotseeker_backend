@@ -87,9 +87,11 @@ public class EventController {
     public ResponseEntity<Map<String, Object>> updateEvent(
             Authentication authentication,
             @PathVariable Long id,
-            MultipartHttpServletRequest request) {
+            MultipartHttpServletRequest request,
+            @RequestHeader(value = "spotseekerToken", required = false) String spotseekerToken
+    ) {
         Long userId = Long.parseLong(authentication.getName());
-        Map<String, Object> result = eventService.updateEvent(userId, id, request);
+        Map<String, Object> result = eventService.updateEvent(userId, id, request, spotseekerToken);
         return ResponseEntity.ok(result);
     }
 

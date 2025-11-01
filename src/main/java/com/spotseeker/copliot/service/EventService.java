@@ -8,6 +8,7 @@ import com.spotseeker.copliot.model.*;
 import com.spotseeker.copliot.repository.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -34,6 +35,9 @@ public class EventService {
     private final S3FileService s3FileService;
     private final SpotSeekerApiService spotSeekerApiService;
     private final ObjectMapper objectMapper;
+
+    @Value("${spotseeker.api.token}")
+    private String apiToken;
 
     /**
      * Get events for a partner (using external API structure)
@@ -113,7 +117,7 @@ public class EventService {
      * Update event - merges changes with existing data
      */
     @Transactional
-    public Map<String, Object> updateEvent(Long userId, Long eventId, org.springframework.web.multipart.MultipartHttpServletRequest request) {
+    public Map<String, Object> updateEvent(Long userId, Long eventId, org.springframework.web.multipart.MultipartHttpServletRequest request, String spotseekerToken) {
         Partner partner = partnerRepository.findByUserId(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Partner not found"));
 
@@ -122,7 +126,22 @@ public class EventService {
 
         // Parse parameters - only update if provided
         String name = request.getParameter("name");
-        String description = request.getParameter("description");
+        String description = """
+        {
+          "blocks": [
+            {
+              "key": "1sgva",
+              "text": "%s",
+              "type": "unstyled",
+              "depth": 0,
+              "inlineStyleRanges": [],
+              "entityRanges": [],
+              "data": {}
+            }
+          ],
+          "entityMap": {}
+        }
+        """.formatted(request.getParameter("description"));
         String organizer = request.getParameter("organizer");
         String manager = request.getParameter("manager");
         String startDate = request.getParameter("start_date");
@@ -270,7 +289,7 @@ public class EventService {
             try {
                 if (event.getExternalEventId() != null) {
                     // Update existing event in external API
-                    Map<String, Object> externalResponse = spotSeekerApiService.updateEventInExternalApi(event.getExternalEventId(), event);
+                    Map<String, Object> externalResponse = spotSeekerApiService.updateEventInExternalApi(event.getExternalEventId(), event, spotseekerToken);
                     log.info("Event updated in external API: {}", event.getExternalEventId());
                     
                     // Verify and update externalEventId if returned
@@ -318,7 +337,22 @@ public class EventService {
 
         // Parse all external API format parameters
         String name = request.getParameter("name");
-        String description = request.getParameter("description");
+        String description = """
+        {
+          "blocks": [
+            {
+              "key": "1sgva",
+              "text": "%s",
+              "type": "unstyled",
+              "depth": 0,
+              "inlineStyleRanges": [],
+              "entityRanges": [],
+              "data": {}
+            }
+          ],
+          "entityMap": {}
+        }
+        """.formatted(request.getParameter("description"));
         String organizer = request.getParameter("organizer");
         String manager = request.getParameter("manager");
         String startDate = request.getParameter("start_date");
@@ -525,7 +559,7 @@ public class EventService {
             
             // Update the existing external event
             Map<String, Object> response = spotSeekerApiService.updateEventInExternalApi(
-                    event.getExternalEventId(), event);
+                    event.getExternalEventId(), event, apiToken);
             
             if (response != null) {
                 log.info("✅ Successfully updated external event {} for local event {}", event.getExternalEventId(), eventId);

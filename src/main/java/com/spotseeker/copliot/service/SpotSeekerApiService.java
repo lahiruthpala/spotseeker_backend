@@ -440,14 +440,14 @@ public class SpotSeekerApiService {
      * Update event in external SpotSeeker API (comprehensive update with all fields)
      */
     @SuppressWarnings("unchecked")
-    public Map<String, Object> updateEventInExternalApi(String externalEventId, Event event) {
+    public Map<String, Object> updateEventInExternalApi(String externalEventId, Event event, String spotseekerToken) {
         try {
             String url = apiUrl + "/api/updateEvent/" + externalEventId;
 
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.MULTIPART_FORM_DATA);
             headers.set("accept", "application/json");
-            headers.set("authorization", "Bearer " + apiToken);
+            headers.set("authorization", "Bearer " + spotseekerToken);
 
             MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
             
