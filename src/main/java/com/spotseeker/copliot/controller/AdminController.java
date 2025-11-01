@@ -40,6 +40,7 @@ public class AdminController {
     private final PartnerRegistrationService partnerRegistrationService;
     private final EventService eventService;
 
+
     @GetMapping("/partners")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Map<String, Object>> getPartners(
@@ -250,7 +251,10 @@ public class AdminController {
     public ResponseEntity<Map<String, Object>> getPartnerRequests(
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int limit) {
+            @RequestParam(defaultValue = "10") int limit,
+            @RequestHeader(value = "partnerToken", required = false) String partnerToken) {
+
+
 
         Pageable pageable = PageRequest.of(page, limit);
         Page<PartnerRegistrationRequest> requests;
