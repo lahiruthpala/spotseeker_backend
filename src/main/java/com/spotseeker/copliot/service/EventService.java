@@ -18,10 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
@@ -68,13 +65,146 @@ public class EventService {
         return response;
     }
 
-    public Map<String, Object> getEventsByManagerTokenFromExternalApi(String managerToken) {
-        List<Map<String, Object>> events = spotSeekerApiService.getEventByManagerToken(managerToken);
+    /**
+     * Pulls events from the external SpotSeeker API using the manager token,
+     * creates / updates ONLY the local Event records (no ticket packages),
+     * and returns the same payload that the original method returned.
+     */
+    @Transactional
+    public Map<String, Object> getEventsByManagerTokenFromExternalApi(String managerToken, Long userId) {
+        // 1. Pull raw events from the external API
+        List<Map<String, Object>> rawEvents = spotSeekerApiService.getEventByManagerToken(managerToken);
+        log.info("Received {} events from external API for managerToken {}", rawEvents.size(), managerToken);
 
+        // 2. Resolve the Partner that belongs to the calling user
+        Partner partner = partnerRepository.findByUserId(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Partner not found for userId " + userId));
+
+        int created = 0, updated = 0, skipped = 0;
+
+        // 3. Iterate over every raw event
+        for (Map<String, Object> raw : rawEvents) {
+            try {
+                // -------------------------------------------------------------
+                // 3.1 Identify the event – external API returns "id" or "uid"
+                // -------------------------------------------------------------
+                String externalEventId = extractString(raw, "id");      // primary external id
+                String externalUid     = extractString(raw, "uid");     // fallback uid
+                if (externalEventId == null && externalUid == null) {
+                    log.warn("Event without id/uid – skipping: {}", raw);
+                    skipped++;
+                    continue;
+                }
+
+                // -------------------------------------------------------------
+                // 3.2 Look for an existing local Event
+                // -------------------------------------------------------------
+                Optional<Event> optEvent = Optional.empty();
+                if (externalEventId != null) {
+                    optEvent = eventRepository.findByExternalEventId(externalEventId);
+                    if (optEvent.isPresent()) {
+                        log.debug("Found existing event by externalEventId={}", externalEventId);
+                        continue;
+                    }
+                }
+
+                Event event;
+                boolean isNew = true;
+                event = new Event();
+                event.setPartner(partner);
+                event.setExternalEventId(externalEventId);
+                event.setUid(externalUid);
+                created++;
+
+                // -------------------------------------------------------------
+                // 3.3 Map all simple fields (null-safe)
+                // -------------------------------------------------------------
+                event.setName          (extractString(raw, "name"));
+                event.setOrganizer     (extractString(raw, "organizer"));
+                event.setManager       (extractString(raw, "manager"));
+                event.setVenueId       (extractString(raw, "venue_id"));
+                event.setStartDate     (extractString(raw, "start_date"));
+                event.setEndDate       (extractString(raw, "end_date"));
+                event.setType          (extractString(raw, "type"));
+                event.setSubType       (extractString(raw, "sub_type"));
+                event.setBannerImg     (extractString(raw, "banner_img"));
+                event.setThumbnailImg  (extractString(raw, "thumbnail_img"));
+                event.setTrailerUrl    (extractString(raw, "trailer_url"));
+                event.setCurrency      (extractString(raw, "currency"));
+                event.setHandlingCost  (extractString(raw, "handling_cost"));
+                event.setMessage       (extractString(raw, "message"));
+                event.setAnalyticsIds (extractString(raw, "analytics_ids"));
+
+                // Booleans
+                event.setFeatured      (extractBoolean(raw, "featured"));
+                event.setFreeSeating   (extractBoolean(raw, "free_seating"));
+                event.setHandlingCostPerc(extractBoolean(raw, "handling_cost_perc"));
+                event.setInvitationFeature(extractBoolean(raw, "invitation_feature"));
+                event.setAddonsFeature   (extractBoolean(raw, "addons_feature"));
+
+                // Description – external API already gives JSON string
+                String descJson = extractString(raw, "description");
+                if (descJson != null) {
+                    event.setDescription(descJson);
+                    event.setJsonDesc(descJson);
+                }
+
+                // Invitation count (may be missing)
+                String invCount = extractString(raw, "invitation_count");
+                event.setInvitationCount(invCount != null ? invCount : "0");
+
+                // Status – map external → local (reuse existing helper)
+                String externalStatus = extractString(raw, "status");
+                if (externalStatus != null) {
+                    String localStatus = mapExternalStatusToLocal(externalStatus);
+                    if (localStatus != null) {
+                        event.setStatus(localStatus);
+                    }
+                }
+
+                // -------------------------------------------------------------
+                // 3.4 Persist
+                // -------------------------------------------------------------
+                event = eventRepository.save(event);
+                log.info("{} event {} (externalId={})", isNew ? "Created" : "Updated",
+                        event.getId(), externalEventId != null ? externalEventId : externalUid);
+
+            } catch (Exception e) {
+                log.error("Failed to import event from raw payload: {}", raw, e);
+                // continue with the next event
+            }
+        }
+
+        // -------------------------------------------------------------
+        // 4. Build the response exactly like the original method
+        // -------------------------------------------------------------
         Map<String, Object> response = new HashMap<>();
-        response.put("data", events);
-        response.put("total", events.size());
+        response.put("data", rawEvents);               // original payload for the caller
+        response.put("total", rawEvents.size());
+        response.put("import_summary", Map.of(
+                "created", created,
+                "updated", updated,
+                "skipped", skipped
+        ));
+
+        log.info("Import finished – created={}, updated={}, skipped={}", created, updated, skipped);
         return response;
+    }
+
+    /* -------------------------------------------------------------------------
+       Helper extractors – keep them inside EventService
+       ------------------------------------------------------------------------- */
+    private String extractString(Map<String, Object> map, String key) {
+        Object v = map.get(key);
+        return (v instanceof String) ? (String) v : null;
+    }
+
+    private Boolean extractBoolean(Map<String, Object> map, String key) {
+        Object v = map.get(key);
+        if (v == null) return null;
+        if (v instanceof Boolean) return (Boolean) v;
+        if (v instanceof String) return Boolean.parseBoolean((String) v);
+        return null;
     }
 
     /**
