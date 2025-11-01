@@ -25,6 +25,7 @@ public class EventController {
     private final EventService eventService;
     private final SpotSeekerApiService spotSeekerApiService;
 
+
     @PostMapping
     public ResponseEntity<?> createEvent(
             Authentication authentication,

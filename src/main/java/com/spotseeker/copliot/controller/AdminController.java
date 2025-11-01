@@ -17,6 +17,7 @@ import com.spotseeker.copliot.dto.EventDetailDto;
 import com.spotseeker.copliot.dto.EventFieldApprovalDto;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -39,6 +40,9 @@ public class AdminController {
     private final TicketPackageRepository ticketPackageRepository;
     private final PartnerRegistrationService partnerRegistrationService;
     private final EventService eventService;
+
+    @Value("${spotseeker.api.token}")
+    private String apiToken;
 
 
     @GetMapping("/partners")
@@ -254,7 +258,9 @@ public class AdminController {
             @RequestParam(defaultValue = "10") int limit,
             @RequestHeader(value = "partnerToken", required = false) String partnerToken) {
 
-
+        if (partnerToken == null || !partnerToken.equals(apiToken)) {
+            return ResponseEntity.status(403).build();
+        }
 
         Pageable pageable = PageRequest.of(page, limit);
         Page<PartnerRegistrationRequest> requests;
@@ -278,7 +284,12 @@ public class AdminController {
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<PartnerRegistrationResponseDto> approvePartnerRequest(
             @Valid @RequestBody PartnerApprovalDto request,
-            Authentication authentication) {
+            Authentication authentication,
+            @RequestHeader(value = "partnerToken", required = false) String partnerToken) {
+
+        if (partnerToken == null || !partnerToken.equals(apiToken)) {
+            return ResponseEntity.status(403).build();
+        }
 
         // Get admin user ID from authentication (subject contains user ID)
         Long adminId = Long.parseLong(authentication.getName());
