@@ -99,7 +99,7 @@ public class EventController {
             @RequestParam(required = false) String status,
             @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer limit,
-            @RequestHeader(value = "partnerToken", required = false) String partnerToken) {
+            @RequestHeader(value = "spotseekerToken", required = false) String spotseekerToken) {
 
         Long userId = Long.parseLong(authentication.getName());
 
@@ -110,7 +110,7 @@ public class EventController {
         // 2. External
         List<Map<String, Object>> externalEvents = Collections.emptyList();
         try {
-            Map<String, Object> externalResp = eventService.getEventsByManagerTokenFromExternalApi(partnerToken);
+            Map<String, Object> externalResp = eventService.getEventsByManagerTokenFromExternalApi(spotseekerToken);
             log.info("External API wrapper keys: {}", externalResp.keySet());
 
             Object dataObj = externalResp.get("data");

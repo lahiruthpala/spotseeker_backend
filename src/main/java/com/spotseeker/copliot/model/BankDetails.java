@@ -11,6 +11,8 @@ public class BankDetails {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+
+    private Long partnerId;
     private String accountNumber;
     private String accountName;
     private String bankName;

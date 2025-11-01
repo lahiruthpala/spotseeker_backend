@@ -13,6 +13,7 @@ import java.math.BigDecimal;
 public class BankDetailsDto {
 
     private String bankName;
+    private Long partnerId;
     private String accountNumber;
     private String accountName;
     private String branch;
