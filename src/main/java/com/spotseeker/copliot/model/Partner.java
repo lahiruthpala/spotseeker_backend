@@ -153,7 +153,8 @@ public class Partner {
     public enum RegistrationStatus {
         PENDING_APPROVAL,
         APPROVED,
-        REJECTED
+        REJECTED,
+        EMAIL_SUBMITTED
     }
 
     @PrePersist

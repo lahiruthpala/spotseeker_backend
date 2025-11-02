@@ -88,10 +88,10 @@ public class EventController {
             Authentication authentication,
             @PathVariable Long id,
             MultipartHttpServletRequest request,
-            @RequestHeader(value = "partnerToken", required = false) String partnerToken
+            @RequestHeader(value = "spotseekerToken", required = false) String spotseekerToken
     ) {
         Long userId = Long.parseLong(authentication.getName());
-        Map<String, Object> result = eventService.updateEvent(userId, id, request, partnerToken);
+        Map<String, Object> result = eventService.updateEvent(userId, id, request, spotseekerToken);
         return ResponseEntity.ok(result);
     }
 
@@ -101,14 +101,15 @@ public class EventController {
             @RequestParam(required = false) String status,
             @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer limit,
-            @RequestHeader(value = "partnerToken", required = false) String partnerToken) {
+            @RequestHeader(value = "spotseekerToken", required = false) String spotseekerToken) {
 
         Long userId = Long.parseLong(authentication.getName());
+        log.info("At the entry point");
 
         // 1. Import external events into local DB (if token provided)
-        if (partnerToken != null && !partnerToken.isBlank()) {
+        if (spotseekerToken != null && !spotseekerToken.isBlank()) {
             try {
-                Map<String, Object> summary = eventService.getEventsByManagerTokenFromExternalApi(partnerToken, Long.parseLong(authentication.getName()));
+                Map<String, Object> summary = eventService.getEventsByManagerTokenFromExternalApi(spotseekerToken, Long.parseLong(authentication.getName()));
                 log.info("External import completed: {}", summary);
             } catch (Exception e) {
                 log.error("Failed to import external events", e);
