@@ -26,6 +26,12 @@ public class RateLimitFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
+        // Defensive: if rate limit values are not configured (<=0), treat rate limiter as disabled
+        if (maxRequests <= 0 || durationMs <= 0) {
+            filterChain.doFilter(request, response);
+            return;
+        }
+
         String clientId = getClientIdentifier(request);
         RequestCounter counter = requestCounts.computeIfAbsent(clientId, k -> new RequestCounter());
 

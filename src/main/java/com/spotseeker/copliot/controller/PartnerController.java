@@ -2,13 +2,18 @@ package com.spotseeker.copliot.controller;
 
 import com.spotseeker.copliot.dto.PartnerRegistrationDto;
 import com.spotseeker.copliot.dto.PartnerUpdateDto;
+import com.spotseeker.copliot.dto.PartnerApplicationStatusDto;
 import com.spotseeker.copliot.dto.WithdrawalRequestDto;
 import com.spotseeker.copliot.dto.WithdrawalResponseDto;
 import com.spotseeker.copliot.model.Partner;
-import com.spotseeker.copliot.service.FinanceService;
 import com.spotseeker.copliot.service.PartnerService;
+import com.spotseeker.copliot.service.FinanceService;
+import com.spotseeker.copliot.service.PartnerApplicationService;
 import com.spotseeker.copliot.service.WithdrawalService;
 import jakarta.validation.Valid;
+
+import java.util.HashMap;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -25,11 +30,13 @@ public class PartnerController {
 
     private final PartnerService partnerService;
     private final FinanceService financeService;
+    private final PartnerApplicationService partnerApplicationService;
     private final WithdrawalService withdrawalService;
 
-    public PartnerController(PartnerService partnerService, FinanceService financeService, WithdrawalService withdrawalService) {
+    public PartnerController(PartnerService partnerService, FinanceService financeService, PartnerApplicationService partnerApplicationService, WithdrawalService withdrawalService) {
         this.partnerService = partnerService;
         this.financeService = financeService;
+        this.partnerApplicationService = partnerApplicationService; 
         this.withdrawalService = withdrawalService;
     }
 
@@ -56,6 +63,14 @@ public class PartnerController {
         Long partnerId = Long.parseLong(authentication.getName());
         Partner partner = partnerService.updateProfile(partnerId, dto, logo);
         return ResponseEntity.ok(partner);
+    }
+
+
+    @GetMapping("/application-status")
+    public ResponseEntity<PartnerApplicationStatusDto> getApplicationStatus(Authentication authentication) {
+        Long userId = Long.parseLong(authentication.getName());
+        PartnerApplicationStatusDto status = partnerApplicationService.getApplicationStatus(userId);
+        return ResponseEntity.ok(status);
     }
 
     @GetMapping("/finance")

@@ -1,6 +1,7 @@
 package com.spotseeker.copliot.repository;
 
 import com.spotseeker.copliot.model.Partner;
+import com.spotseeker.copliot.model.PartnerApplicationStatus;
 import com.spotseeker.copliot.model.User;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -16,4 +17,5 @@ public interface PartnerRepository extends JpaRepository<Partner, Long> {
     Optional<Partner> findByBusinessEmail(String email);
     boolean existsByBusinessEmail(String email);
     Page<Partner> findByRegistrationStatus(Partner.RegistrationStatus status, Pageable pageable);
+    Page<Partner> findByApplicationStatus(PartnerApplicationStatus status, Pageable pageable);
 }

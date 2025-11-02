@@ -1,8 +1,11 @@
 package com.spotseeker.copliot.controller;
 
 import com.spotseeker.copliot.dto.PartnerApprovalDto;
+import com.spotseeker.copliot.dto.PartnerApplicationReviewDto;
+import com.spotseeker.copliot.dto.PartnerApplicationStatusDto;
 import com.spotseeker.copliot.dto.PartnerRegistrationResponseDto;
 import com.spotseeker.copliot.model.Partner;
+import com.spotseeker.copliot.model.PartnerApplicationStatus;
 import com.spotseeker.copliot.model.PartnerRegistrationRequest;
 import com.spotseeker.copliot.model.User;
 import com.spotseeker.copliot.model.Event;
@@ -14,6 +17,7 @@ import com.spotseeker.copliot.repository.EventRepository;
 import com.spotseeker.copliot.repository.TicketPackageRepository;
 import com.spotseeker.copliot.repository.WithdrawalRepository;
 import com.spotseeker.copliot.service.PartnerRegistrationService;
+import com.spotseeker.copliot.service.PartnerApplicationService;
 import com.spotseeker.copliot.service.EventService;
 import com.spotseeker.copliot.dto.EventFieldApprovalDto;
 import jakarta.validation.Valid;
@@ -43,6 +47,7 @@ public class AdminController {
     private final TicketPackageRepository ticketPackageRepository;
     private final WithdrawalRepository withdrawalRepository;
     private final PartnerRegistrationService partnerRegistrationService;
+    private final PartnerApplicationService partnerApplicationService;
     private final EventService eventService;
 
     @Value("${spotseeker.api.token}")
@@ -53,19 +58,27 @@ public class AdminController {
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Map<String, Object>> getPartners(
             @RequestParam(required = false) String status,
+            @RequestParam(required = false) String applicationStatus,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int limit) {
 
         Pageable pageable = PageRequest.of(page, limit);
         Page<Partner> partners;
 
-        if (status != null) {
-            // try to interpret status as Partner.RegistrationStatus
+        // Filter by application status if provided
+        if (applicationStatus != null) {
+            try {
+                PartnerApplicationStatus appStatus = PartnerApplicationStatus.valueOf(applicationStatus.toUpperCase());
+                partners = partnerRepository.findByApplicationStatus(appStatus, pageable);
+            } catch (IllegalArgumentException ex) {
+                partners = Page.empty(pageable);
+            }
+        } else if (status != null) {
+            // Fallback to registration status for backward compatibility
             try {
                 Partner.RegistrationStatus regStatus = Partner.RegistrationStatus.valueOf(status.toUpperCase());
                 partners = partnerRepository.findByRegistrationStatus(regStatus, pageable);
             } catch (IllegalArgumentException ex) {
-                // fallback: return empty page if status not recognized
                 partners = Page.empty(pageable);
             }
         } else {
@@ -319,6 +332,42 @@ public class AdminController {
         }
 
         return ResponseEntity.ok(response);
+    }
+
+    /**
+     * Review a partner application
+     * Admin can approve or reject specific fields
+     * If any field is rejected, the application status becomes REJECTED
+     */
+    @PostMapping("/partners/{partnerId}/review")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<PartnerApplicationStatusDto> reviewPartnerApplication(
+            @PathVariable Long partnerId,
+            @Valid @RequestBody PartnerApplicationReviewDto reviewDto,
+            Authentication authentication) {
+
+        // Ensure the partnerId in path matches the one in request body
+        reviewDto.setPartnerId(partnerId);
+
+        Long adminId = Long.parseLong(authentication.getName());
+        PartnerApplicationStatusDto result = partnerApplicationService.reviewApplication(reviewDto, adminId);
+
+        return ResponseEntity.ok(result);
+    }
+
+    /**
+     * Get partner application status (Admin view)
+     */
+    @GetMapping("/partners/{partnerId}/application-status")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<PartnerApplicationStatusDto> getPartnerApplicationStatus(
+            @PathVariable Long partnerId) {
+
+        Partner partner = partnerRepository.findById(partnerId)
+                .orElseThrow(() -> new RuntimeException("Partner not found"));
+
+        PartnerApplicationStatusDto status = partnerApplicationService.getApplicationStatus(partner.getUser().getId());
+        return ResponseEntity.ok(status);
     }
 
     @GetMapping("/get-withdrawal-requests")
