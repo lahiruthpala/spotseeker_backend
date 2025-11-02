@@ -247,7 +247,7 @@ public class EventService {
      * Update event - merges changes with existing data
      */
     @Transactional
-    public Map<String, Object> updateEvent(Long userId, Long eventId, org.springframework.web.multipart.MultipartHttpServletRequest request, String spotseekerToken) {
+    public Map<String, Object> updateEvent(Long userId, Long eventId, org.springframework.web.multipart.MultipartHttpServletRequest request, String partnerToken) {
         Partner partner = partnerRepository.findByUserId(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Partner not found"));
 
@@ -419,7 +419,7 @@ public class EventService {
             try {
                 if (event.getExternalEventId() != null) {
                     // Update existing event in external API
-                    Map<String, Object> externalResponse = spotSeekerApiService.updateEventInExternalApi(event.getExternalEventId(), event, spotseekerToken);
+                    Map<String, Object> externalResponse = spotSeekerApiService.updateEventInExternalApi(event.getExternalEventId(), event, partnerToken);
                     log.info("Event updated in external API: {}", event.getExternalEventId());
                     
                     // Verify and update externalEventId if returned

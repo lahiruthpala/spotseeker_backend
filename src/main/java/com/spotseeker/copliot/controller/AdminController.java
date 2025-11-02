@@ -272,9 +272,9 @@ public class AdminController {
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int limit,
-            @RequestHeader(value = "spotseekerToken", required = false) String spotseekerToken) {
+            @RequestHeader(value = "partnerToken", required = false) String partnerToken) {
 
-        if (spotseekerToken == null || !spotseekerToken.equals(apiToken)) {
+        if (partnerToken == null || !partnerToken.equals(apiToken)) {
             return ResponseEntity.status(403).build();
         }
 
@@ -301,9 +301,9 @@ public class AdminController {
     public ResponseEntity<PartnerRegistrationResponseDto> approvePartnerRequest(
             @Valid @RequestBody PartnerApprovalDto request,
             Authentication authentication,
-            @RequestHeader(value = "spotseekerToken", required = false) String spotseekerToken) {
+            @RequestHeader(value = "partnerToken", required = false) String partnerToken) {
 
-        if (spotseekerToken == null || !spotseekerToken.equals(apiToken)) {
+        if (partnerToken == null || !partnerToken.equals(apiToken)) {
             return ResponseEntity.status(403).build();
         }
 
@@ -376,9 +376,9 @@ public class AdminController {
             @RequestParam(required = false) String status, // kept for backward compatibility, but ignored
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int limit,
-            @RequestHeader(value = "spotseekerToken", required = false) String spotseekerToken) {
+            @RequestHeader(value = "partnerToken", required = false) String partnerToken) {
 
-        if (spotseekerToken == null || !spotseekerToken.equals(apiToken)) {
+        if (partnerToken == null || !partnerToken.equals(apiToken)) {
             return ResponseEntity.status(403).build();
         }
 

@@ -76,9 +76,9 @@ public class PartnerController {
     @GetMapping("/finance")
     public ResponseEntity<Map<String, Object>> getManagerFinanceById(
             Authentication authentication,
-            @RequestHeader(value = "spotseekerToken", required = false) String spotseekerToken) {
+            @RequestHeader(value = "partnerToken", required = false) String partnerToken) {
 
-        List<Map<String, Object>> data = financeService.getBasicFinanceByManager(spotseekerToken);
+        List<Map<String, Object>> data = financeService.getBasicFinanceByManager(partnerToken);
         Map<String, Object> response = new HashMap<>();
         response.put("data", data);
         return ResponseEntity.ok(response);
