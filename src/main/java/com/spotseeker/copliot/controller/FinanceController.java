@@ -24,9 +24,9 @@ public class FinanceController {
     public ResponseEntity<Map<String, Object>> getEventById(
             Authentication authentication,
             @PathVariable Long id,
-            @RequestHeader(value = "partnerToken", required = false) String partnerToken) {
+            @RequestHeader(value = "spotseekerToken", required = false) String spotseekerToken) {
 
-        Map<String, Object> event = financeService.getBasicFinanceByID(id.toString(), partnerToken);
+        Map<String, Object> event = financeService.getBasicFinanceByID(id.toString(), spotseekerToken);
         return ResponseEntity.ok(event);
     }
 }

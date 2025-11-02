@@ -25,6 +25,7 @@ public class EventController {
     private final EventService eventService;
     private final SpotSeekerApiService spotSeekerApiService;
 
+
     @PostMapping
     public ResponseEntity<?> createEvent(
             Authentication authentication,
@@ -86,9 +87,11 @@ public class EventController {
     public ResponseEntity<Map<String, Object>> updateEvent(
             Authentication authentication,
             @PathVariable Long id,
-            MultipartHttpServletRequest request) {
+            MultipartHttpServletRequest request,
+            @RequestHeader(value = "spotseekerToken", required = false) String spotseekerToken
+    ) {
         Long userId = Long.parseLong(authentication.getName());
-        Map<String, Object> result = eventService.updateEvent(userId, id, request);
+        Map<String, Object> result = eventService.updateEvent(userId, id, request, spotseekerToken);
         return ResponseEntity.ok(result);
     }
 
@@ -98,53 +101,23 @@ public class EventController {
             @RequestParam(required = false) String status,
             @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer limit,
-            @RequestHeader(value = "partnerToken", required = false) String partnerToken) {
+            @RequestHeader(value = "spotseekerToken", required = false) String spotseekerToken) {
 
         Long userId = Long.parseLong(authentication.getName());
 
-        // 1. Get internal events (already paginated by DB)
-        Map<String, Object> internalResp = eventService.getEvents(userId, status, page, limit);
-        List<Map<String, Object>> internalEvents = (List<Map<String, Object>>) internalResp.get("events");
-
-        // 2. External
-        List<Map<String, Object>> externalEvents = Collections.emptyList();
-        try {
-            Map<String, Object> externalResp = eventService.getEventsByManagerTokenFromExternalApi(partnerToken);
-            log.info("External API wrapper keys: {}", externalResp.keySet());
-
-            Object dataObj = externalResp.get("data");
-            if (dataObj instanceof List<?>) {
-                externalEvents = (List<Map<String, Object>>) dataObj;
-                log.info("External events loaded: {}", externalEvents.size());
-            } else {
-                log.warn("External 'data' is null or not List: {}", dataObj);
+        // 1. Import external events into local DB (if token provided)
+        if (spotseekerToken != null && !spotseekerToken.isBlank()) {
+            try {
+                Map<String, Object> summary = eventService.getEventsByManagerTokenFromExternalApi(spotseekerToken, Long.parseLong(authentication.getName()));
+                log.info("External import completed: {}", summary);
+            } catch (Exception e) {
+                log.error("Failed to import external events", e);
+                // Continue — local events still available
             }
-        } catch (Exception e) {
-            log.error("Failed to load external events", e);
         }
 
-        log.info("Fetched → Internal: {} | External: {}", internalEvents.size(), externalEvents.size());
-
-        // 3. Merge & Paginate
-        List<Map<String, Object>> allEvents = Stream.concat(
-                internalEvents.stream(),
-                externalEvents.stream()
-        ).collect(Collectors.toList());
-
-        int currentPage = Math.max(0, page != null ? page : 0);
-        int pageSize = Math.max(1, limit != null ? limit : 10);
-        int start = currentPage * pageSize;
-        int end = Math.min(start + pageSize, allEvents.size());
-
-        List<Map<String, Object>> pagedEvents = start < allEvents.size()
-                ? allEvents.subList(start, end)
-                : Collections.emptyList();
-
-        Map<String, Object> response = new HashMap<>();
-        response.put("events", pagedEvents);
-        response.put("total", allEvents.size());
-        response.put("page", currentPage);
-        response.put("limit", pageSize);
+        // 2. Get ALL events (local + imported) from DB with FULL PAGINATION
+        Map<String, Object> response = eventService.getEvents(userId, status, page, limit);
 
         return ResponseEntity.ok(response);
     }

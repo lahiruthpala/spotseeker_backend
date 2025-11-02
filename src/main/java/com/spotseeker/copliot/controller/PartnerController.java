@@ -2,9 +2,12 @@ package com.spotseeker.copliot.controller;
 
 import com.spotseeker.copliot.dto.PartnerRegistrationDto;
 import com.spotseeker.copliot.dto.PartnerUpdateDto;
+import com.spotseeker.copliot.dto.WithdrawalRequestDto;
+import com.spotseeker.copliot.dto.WithdrawalResponseDto;
 import com.spotseeker.copliot.model.Partner;
 import com.spotseeker.copliot.service.FinanceService;
 import com.spotseeker.copliot.service.PartnerService;
+import com.spotseeker.copliot.service.WithdrawalService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -22,10 +25,12 @@ public class PartnerController {
 
     private final PartnerService partnerService;
     private final FinanceService financeService;
+    private final WithdrawalService withdrawalService;
 
-    public PartnerController(PartnerService partnerService, FinanceService financeService) {
+    public PartnerController(PartnerService partnerService, FinanceService financeService, WithdrawalService withdrawalService) {
         this.partnerService = partnerService;
         this.financeService = financeService;
+        this.withdrawalService = withdrawalService;
     }
 
     @PostMapping("/register")
@@ -56,11 +61,24 @@ public class PartnerController {
     @GetMapping("/finance")
     public ResponseEntity<Map<String, Object>> getManagerFinanceById(
             Authentication authentication,
-            @RequestHeader(value = "partnerToken", required = false) String partnerToken) {
+            @RequestHeader(value = "spotseekerToken", required = false) String spotseekerToken) {
 
-        List<Map<String, Object>> data = financeService.getBasicFinanceByManager(partnerToken);
+        List<Map<String, Object>> data = financeService.getBasicFinanceByManager(spotseekerToken);
         Map<String, Object> response = new HashMap<>();
         response.put("data", data);
+        return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/withdraw/{id}")
+    public ResponseEntity<Map<String, Object>> withdrawFunds(
+            Authentication authentication,
+            @PathVariable("id") Long eventId,
+            @Valid @RequestBody WithdrawalRequestDto dto) {
+        Long userId = Long.parseLong(authentication.getName());
+        WithdrawalResponseDto responseDto = withdrawalService.requestWithdrawal(userId, eventId, dto);
+        Map<String, Object> response = new HashMap<>();
+        response.put("success", true);
+        response.put("data", responseDto);
         return ResponseEntity.ok(response);
     }
 }

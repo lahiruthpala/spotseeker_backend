@@ -22,4 +22,6 @@ public interface EventRepository extends JpaRepository<Event, Long> {
     Optional<Event> findByIdAndPartner(Long id, Partner partner);
 
     Page<Event> findByStatus(String status, Pageable pageable);
+
+    Optional<Event> findByExternalEventId(String externalEventId);
 }
