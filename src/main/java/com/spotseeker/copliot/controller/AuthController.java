@@ -95,6 +95,13 @@ public class AuthController {
         return ResponseEntity.ok(response);
     }
 
+    @GetMapping("/partner/become/status")
+    public ResponseEntity<PartnerRegistrationStatusDto> getPartnerRegistrationStatus(
+            @RequestParam("email") String email) {
+        PartnerRegistrationStatusDto status = partnerRegistrationService.getRegistrationStatus(email);
+        return ResponseEntity.ok(status);
+    }
+
     @PostMapping("/admin/register")
     public ResponseEntity<LoginResponseDto> registerAdmin(@Valid @RequestBody RegisterRequestDto request) {
         LoginResponseDto response = authService.registerAdmin(request);

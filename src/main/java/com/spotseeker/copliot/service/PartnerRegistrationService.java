@@ -313,5 +313,21 @@ public class PartnerRegistrationService {
 //        }
         return "password";
     }
+
+    public PartnerRegistrationStatusDto getRegistrationStatus(String email) {
+        PartnerRegistrationRequest registrationRequest = registrationRequestRepository
+                .findByEmail(email)
+                .orElseThrow(() -> new ResourceNotFoundException("Registration request not found"));
+
+        boolean requiresOtp = registrationRequest.getStatus() == PartnerRegistrationRequest.RequestStatus.MOBILE_SUBMITTED;
+        boolean requiresApproval = registrationRequest.getStatus() == PartnerRegistrationRequest.RequestStatus.PENDING_APPROVAL;
+
+        return PartnerRegistrationStatusDto.builder()
+                .requestId(registrationRequest.getId())
+                .status(registrationRequest.getStatus().name())
+                .requiresOtp(requiresOtp)
+                .requiresApproval(requiresApproval)
+                .build();
+    }
 }
 
