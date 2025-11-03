@@ -2,13 +2,8 @@ package com.spotseeker.copliot.controller;
 
 import com.spotseeker.copliot.dto.*;
 import com.spotseeker.copliot.exception.BadRequestException;
-import com.spotseeker.copliot.model.Partner;
-import com.spotseeker.copliot.model.PartnerApplicationStatus;
-import com.spotseeker.copliot.model.PartnerRegistrationRequest;
-import com.spotseeker.copliot.model.User;
-import com.spotseeker.copliot.model.Event;
-import com.spotseeker.copliot.model.TicketPackage;
-import com.spotseeker.copliot.model.Withdrawal;
+import com.spotseeker.copliot.exception.ResourceNotFoundException;
+import com.spotseeker.copliot.model.*;
 import com.spotseeker.copliot.repository.PartnerRepository;
 import com.spotseeker.copliot.repository.UserRepository;
 import com.spotseeker.copliot.repository.EventRepository;
@@ -17,6 +12,7 @@ import com.spotseeker.copliot.repository.WithdrawalRepository;
 import com.spotseeker.copliot.service.PartnerRegistrationService;
 import com.spotseeker.copliot.service.PartnerApplicationService;
 import com.spotseeker.copliot.service.EventService;
+import com.spotseeker.copliot.service.S3FileService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -27,7 +23,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.List;
@@ -46,6 +44,7 @@ public class AdminController {
     private final PartnerRegistrationService partnerRegistrationService;
     private final PartnerApplicationService partnerApplicationService;
     private final EventService eventService;
+    private final S3FileService s3FileService;
 
     @Value("${spotseeker.api.token}")
     private String apiToken;
@@ -390,6 +389,54 @@ public class AdminController {
         response.put("total", total);
         response.put("page", page);
         response.put("limit", limit);
+
+        return ResponseEntity.ok(response);
+    }
+
+    @PutMapping("/withdrawals/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Map<String, Object>> updateWithdrawalStatus(
+            @PathVariable Long id,
+            @RequestParam(required = false) String note,
+            @RequestParam(required = false) String receiptId,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) MultipartFile file,
+            @RequestHeader(value = "spotseekerToken", required = false) String spotseekerToken
+    ) {
+        // Security token check
+        if (spotseekerToken == null || !spotseekerToken.equals(apiToken)) {
+            return ResponseEntity.status(403).build();
+        }
+
+        Withdrawal withdrawal = withdrawalRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Withdrawal not found"));
+
+        // Update note, receiptId, status
+        if (note != null) withdrawal.setNote(note);
+        if (receiptId != null) withdrawal.setReceiptId(receiptId);
+        if (status != null) withdrawal.setStatus(Withdrawal.WithdrawalStatus.valueOf(status));
+
+        // Handle optional receipt upload
+        if (file != null && !file.isEmpty()) {
+            FileUploadResponseDto uploadResponse = s3FileService.uploadFile(
+                    file,
+                    FileUpload.FileType.DOCUMENT,
+                    FileUpload.FilePurpose.AGREEMENT_SIGNATURE, // or a new purpose like WITHDRAWAL_RECEIPT
+                    0L // You can pass the admin userId here if available
+            );
+            withdrawal.setReceiptUrl(uploadResponse.getUrl());
+        }
+
+        withdrawal.setUpdatedAt(LocalDateTime.now());
+        withdrawalRepository.save(withdrawal);
+
+        Map<String, Object> response = new HashMap<>();
+        response.put("message", "Withdrawal updated successfully");
+        response.put("withdrawalId", withdrawal.getId());
+        response.put("status", withdrawal.getStatus());
+        response.put("note", withdrawal.getNote());
+        response.put("receiptId", withdrawal.getReceiptId());
+        response.put("receiptUrl", withdrawal.getReceiptUrl());
 
         return ResponseEntity.ok(response);
     }

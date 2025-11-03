@@ -55,6 +55,12 @@ public class Withdrawal {
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 
+    @Column(name = "receipt_id")
+    private String receiptId;
+
+    @Column(name = "receipt_url", columnDefinition = "TEXT")
+    private String receiptUrl;
+
     public enum WithdrawalStatus {
         PENDING, TRANSFERRED, REJECTED
     }

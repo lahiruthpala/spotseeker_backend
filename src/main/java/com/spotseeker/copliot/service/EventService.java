@@ -32,6 +32,7 @@ public class EventService {
     private final S3FileService s3FileService;
     private final SpotSeekerApiService spotSeekerApiService;
     private final ObjectMapper objectMapper;
+    private final WithdrawalRepository withdrawalRepository;
 
     @Value("${spotseeker.api.token}")
     private String apiToken;
@@ -1191,5 +1192,29 @@ public class EventService {
         result.put("rejectionReason", event.getRejectionReason()); // may be null
 
         return result;
+    }
+
+    /*
+    //event withdrawals
+     */
+    public List<Map<String, Object>> getWithdrawalsByEventId(Long eventId) {
+        List<Withdrawal> withdrawals = withdrawalRepository.findByEventId(eventId);
+
+        if (withdrawals.isEmpty()) {
+            return List.of();
+        }
+
+        return withdrawals.stream()
+                .map(w -> Map.<String, Object>of(
+                        "withdrawalId", w.getId(),
+                        "amount", w.getAmount(),
+                        "status", w.getStatus(),
+                        "note", w.getNote(),
+                        "receiptId", w.getReceiptId(),
+                        "receiptUrl", w.getReceiptUrl(),
+                        "createdAt", w.getCreatedAt(),
+                        "updatedAt", w.getUpdatedAt()
+                ))
+                .collect(Collectors.toList());
     }
 }

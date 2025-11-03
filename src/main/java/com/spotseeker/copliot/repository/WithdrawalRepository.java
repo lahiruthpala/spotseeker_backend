@@ -15,6 +15,8 @@ public interface WithdrawalRepository extends JpaRepository<Withdrawal, Long> {
 
     List<Withdrawal> findByEvent(Event event);
 
+    List<Withdrawal> findByEventId(Long eventId);
+
     List<Withdrawal> findByPartner(Partner partner);
 
     Page<Withdrawal> findByStatus(Withdrawal.WithdrawalStatus status, Pageable pageable);

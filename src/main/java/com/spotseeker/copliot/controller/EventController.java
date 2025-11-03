@@ -130,4 +130,21 @@ public class EventController {
 
         return ResponseEntity.ok(response);
     }
+
+    @GetMapping("/{eventId}/withdrawals")
+    public ResponseEntity<Map<String, Object>> getWithdrawalsByEventId(@PathVariable Long eventId) {
+
+        log.info("Fetching withdrawals for event ID: {}", eventId);
+
+        // Retrieve withdrawals (may be empty)
+        List<Map<String, Object>> withdrawals = eventService.getWithdrawalsByEventId(eventId);
+
+        // Always return a valid response, even if no withdrawals exist
+        Map<String, Object> response = new HashMap<>();
+        response.put("eventId", eventId);
+        response.put("count", withdrawals != null ? withdrawals.size() : 0);
+        response.put("withdrawals", withdrawals != null ? withdrawals : List.of());
+
+        return ResponseEntity.ok(response);
+    }
 }
