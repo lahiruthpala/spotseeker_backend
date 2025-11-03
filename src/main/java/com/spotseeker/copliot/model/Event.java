@@ -138,6 +138,9 @@ public class Event {
     @Column(name = "reviewed_by")
     private Long reviewedBy;
 
+    @Column(name = "rejection_reason", columnDefinition = "TEXT")
+    private String rejectionReason=null;
+
     @PrePersist
     protected void onCreate() {
         createdAt = LocalDateTime.now();

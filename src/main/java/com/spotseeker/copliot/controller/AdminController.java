@@ -1,9 +1,7 @@
 package com.spotseeker.copliot.controller;
 
-import com.spotseeker.copliot.dto.PartnerApprovalDto;
-import com.spotseeker.copliot.dto.PartnerApplicationReviewDto;
-import com.spotseeker.copliot.dto.PartnerApplicationStatusDto;
-import com.spotseeker.copliot.dto.PartnerRegistrationResponseDto;
+import com.spotseeker.copliot.dto.*;
+import com.spotseeker.copliot.exception.BadRequestException;
 import com.spotseeker.copliot.model.Partner;
 import com.spotseeker.copliot.model.PartnerApplicationStatus;
 import com.spotseeker.copliot.model.PartnerRegistrationRequest;
@@ -19,7 +17,6 @@ import com.spotseeker.copliot.repository.WithdrawalRepository;
 import com.spotseeker.copliot.service.PartnerRegistrationService;
 import com.spotseeker.copliot.service.PartnerApplicationService;
 import com.spotseeker.copliot.service.EventService;
-import com.spotseeker.copliot.dto.EventFieldApprovalDto;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -394,6 +391,27 @@ public class AdminController {
         response.put("page", page);
         response.put("limit", limit);
 
+        return ResponseEntity.ok(response);
+    }
+
+    @PutMapping("/events/{eventId}/reject")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Map<String, String>> rejectEvent(
+            @PathVariable Long eventId,
+            @RequestBody RejectEventRequestDto request) {
+
+        if (request.getReason() == null || request.getReason().trim().isEmpty()) {
+            throw new BadRequestException("Rejection reason is required");
+        }
+
+        if (request.getAdminId() == null) {
+            throw new BadRequestException("Admin ID is required");
+        }
+
+        eventService.rejectEvent(eventId, request.getReason(), request.getAdminId());
+
+        Map<String, String> response = new HashMap<>();
+        response.put("message", "Event rejected successfully");
         return ResponseEntity.ok(response);
     }
 }

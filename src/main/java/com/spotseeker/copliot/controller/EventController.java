@@ -70,6 +70,12 @@ public class EventController {
         return ResponseEntity.ok(event);
     }
 
+    @GetMapping("/{id}/status")
+    public ResponseEntity<Map<String, Object>> getEventStatusById(@PathVariable Long id) {
+        Map<String, Object> statusInfo = eventService.getEventStatusById(id);
+        return ResponseEntity.ok(statusInfo);
+    }
+
     @DeleteMapping("/{id}")
     public ResponseEntity<Map<String, Object>> deleteEvent(
             Authentication authentication,
@@ -94,6 +100,8 @@ public class EventController {
         Map<String, Object> result = eventService.updateEvent(userId, id, request, spotseekerToken);
         return ResponseEntity.ok(result);
     }
+
+
 
     @GetMapping("/partner")
     public ResponseEntity<Map<String, Object>> getEventByPartnerId(

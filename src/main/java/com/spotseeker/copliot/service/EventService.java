@@ -1124,6 +1124,22 @@ public class EventService {
     }
 
     /**
+     * Reject event
+     */
+    @Transactional
+    public void rejectEvent(Long eventId, String reason, Long adminId) {
+        Event event = eventRepository.findById(eventId)
+                .orElseThrow(() -> new ResourceNotFoundException("Event not found"));
+
+        event.setStatus("rejected");
+        event.setRejectionReason(reason);
+        event.setReviewedAt(LocalDateTime.now());
+        event.setReviewedBy(adminId);
+
+        eventRepository.save(event);
+    }
+
+    /**
      * Map Event entity to response map
      */
     private Map<String, Object> mapEventToResponse(Event event) {
@@ -1159,5 +1175,21 @@ public class EventService {
         response.put("updated_at", event.getUpdatedAt());
         response.put("deleted_at", event.getDeletedAt());
         return response;
+    }
+
+    /*
+    //event status
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> getEventStatusById(Long eventId) {
+        Event event = eventRepository.findById(eventId)
+                .orElseThrow(() -> new ResourceNotFoundException("Event not found"));
+
+        Map<String, Object> result = new HashMap<>();
+        result.put("eventId", event.getId());
+        result.put("status", event.getStatus());
+        result.put("rejectionReason", event.getRejectionReason()); // may be null
+
+        return result;
     }
 }
