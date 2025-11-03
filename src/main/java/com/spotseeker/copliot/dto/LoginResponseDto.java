@@ -26,6 +26,7 @@ public class LoginResponseDto {
         private String userType;
         private String status;
         private Boolean profileComplete;
+        private String loggedInBefore;
     }
 }
 

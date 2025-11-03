@@ -14,6 +14,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.concurrent.CompletableFuture;
+
 @Service
 @RequiredArgsConstructor
 public class AuthService {
@@ -80,7 +82,8 @@ public class AuthService {
         String accessToken = jwtTokenProvider.generateToken(user.getId(), user.getEmail(), user.getUserType().name());
         RefreshToken refreshToken = refreshTokenService.createRefreshToken(user);
 
-        return LoginResponseDto.builder()
+        // Create the response immediately
+        LoginResponseDto response = LoginResponseDto.builder()
                 .accessToken(accessToken)
                 .refreshToken(refreshToken.getToken())
                 .user(LoginResponseDto.UserDto.builder()
@@ -90,8 +93,17 @@ public class AuthService {
                         .userType(user.getUserType().name().toLowerCase())
                         .status(user.getStatus().name().toLowerCase())
                         .profileComplete(user.getProfileComplete())
+                        .loggedInBefore(user.getLoggedInBefore() != null ? user.getLoggedInBefore().toString() : "false")
                         .build())
                 .build();
+
+        // Update loggedInBefore asynchronously
+        CompletableFuture.runAsync(() -> {
+            user.setLoggedInBefore(true);
+            userRepository.save(user);
+        });
+
+        return response;
     }
 
     public RefreshTokenResponseDto refreshToken(RefreshTokenRequestDto request) {

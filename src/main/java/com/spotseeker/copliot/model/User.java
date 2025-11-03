@@ -47,6 +47,9 @@ public class User {
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 
+    @Column(name = "logged_in_before")
+    private Boolean loggedInBefore = false;
+
     public enum UserType {
         ADMIN, PARTNER
     }
