@@ -57,27 +57,30 @@ public class AdminController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int limit) {
 
-        Pageable pageable = PageRequest.of(page, limit);
+        // Sort by updatedAt descending to show latest updated data first
+        Pageable pageable = PageRequest.of(page, limit,
+            Sort.by(Sort.Direction.DESC, "updatedAt"));
         Page<Partner> partners;
 
-        // Filter by application status if provided
+        // Filter by application status if provided, only showing COMPLETE onboarding step
         if (applicationStatus != null) {
             try {
                 PartnerApplicationStatus appStatus = PartnerApplicationStatus.valueOf(applicationStatus.toUpperCase());
-                partners = partnerRepository.findByApplicationStatus(appStatus, pageable);
+                partners = partnerRepository.findByApplicationStatusAndOnboardingStep(appStatus, Partner.OnboardingStep.COMPLETE, pageable);
             } catch (IllegalArgumentException ex) {
                 partners = Page.empty(pageable);
             }
         } else if (status != null) {
-            // Fallback to registration status for backward compatibility
+            // Fallback to registration status for backward compatibility, only showing COMPLETE onboarding step
             try {
                 Partner.RegistrationStatus regStatus = Partner.RegistrationStatus.valueOf(status.toUpperCase());
-                partners = partnerRepository.findByRegistrationStatus(regStatus, pageable);
+                partners = partnerRepository.findByRegistrationStatusAndOnboardingStep(regStatus, Partner.OnboardingStep.COMPLETE, pageable);
             } catch (IllegalArgumentException ex) {
                 partners = Page.empty(pageable);
             }
         } else {
-            partners = partnerRepository.findAll(pageable);
+            // Only show partners with COMPLETE onboarding step
+            partners = partnerRepository.findByOnboardingStep(Partner.OnboardingStep.COMPLETE, pageable);
         }
 
         Map<String, Object> response = new HashMap<>();
@@ -95,15 +98,16 @@ public class AdminController {
             @PathVariable Long partnerId,
             @RequestBody Map<String, String> request) {
 
-        User user = userRepository.findById(partnerId)
+        Partner partner = partnerRepository.findById(partnerId)
                 .orElseThrow(() -> new RuntimeException("Partner not found"));
 
 
 
 
-        User.UserStatus status = User.UserStatus.valueOf(request.get("status").toUpperCase());
-        user.setStatus(status);
-        userRepository.save(user);
+        PartnerApplicationStatus status = PartnerApplicationStatus.valueOf(request.get("status").toUpperCase());
+        partner.setApplicationStatus(status);
+
+        partnerRepository.save(partner);
 
         Map<String, String> response = new HashMap<>();
         response.put("message", "Partner status updated successfully");
@@ -279,7 +283,7 @@ public class AdminController {
         }
 
         Pageable pageable = PageRequest.of(page, limit,
-       Sort.Direction.DESC, "createdAt");
+            Sort.by(Sort.Direction.DESC, "createdAt"));
         Page<PartnerRegistrationRequest> requests;
 
         if (status != null && status.equals("PENDING_APPROVAL")) {
