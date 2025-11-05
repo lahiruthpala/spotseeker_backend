@@ -1,5 +1,6 @@
 package com.spotseeker.copliot.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.spotseeker.copliot.dto.*;
@@ -62,7 +63,7 @@ public class EventService {
         response.put("total", eventPage.getTotalElements());
         response.put("page", page != null ? page : 0);
         response.put("limit", limit != null ? limit : 10);
-        
+
         return response;
     }
 
@@ -93,7 +94,7 @@ public class EventService {
                 // 3.1 Identify the event
                 // ---------------------------------------------------------
                 String externalEventId = extractString(raw, "id");          // logs
-                String externalUid     = extractString(raw, "uid");         // logs
+                String externalUid = extractString(raw, "uid");         // logs
 
                 if (externalEventId == null && externalUid == null) {
                     log.warn("Event without id/uid – skipping: {}", raw.get("name"));
@@ -131,28 +132,28 @@ public class EventService {
                 event.setExternalEventId(externalEventId);
                 event.setUid(externalUid);
 
-                event.setName          (extractString(raw, "name"));
-                event.setOrganizer     (extractString(raw, "organizer"));
-                event.setManager       (extractNestedString(raw, "manager", "name"));
-                event.setVenueId       (extractNestedString(raw, "venue", "id"));
-                event.setStartDate     (extractString(raw, "start_date"));
-                event.setEndDate       (extractString(raw, "end_date"));
-                event.setType          (extractString(raw, "type"));
-                event.setSubType       (extractString(raw, "sub_type"));
-                event.setBannerImg     (extractString(raw, "banner_img"));
-                event.setThumbnailImg  (extractString(raw, "thumbnail_img"));
-                event.setTrailerUrl    (extractString(raw, "trailer_url"));
-                event.setCurrency      (extractString(raw, "currency"));
-                event.setHandlingCost  (extractString(raw, "handling_cost"));
-                event.setMessage       (extractString(raw, "message"));
-                event.setAnalyticsIds (extractString(raw, "analytics_ids"));
+                event.setName(extractString(raw, "name"));
+                event.setOrganizer(extractString(raw, "organizer"));
+                event.setManager(extractNestedString(raw, "manager", "name"));
+                event.setVenueId(extractNestedString(raw, "venue", "id"));
+                event.setStartDate(extractString(raw, "start_date"));
+                event.setEndDate(extractString(raw, "end_date"));
+                event.setType(extractString(raw, "type"));
+                event.setSubType(extractString(raw, "sub_type"));
+                event.setBannerImg(extractString(raw, "banner_img"));
+                event.setThumbnailImg(extractString(raw, "thumbnail_img"));
+                event.setTrailerUrl(extractString(raw, "trailer_url"));
+                event.setCurrency(extractString(raw, "currency"));
+                event.setHandlingCost(extractString(raw, "handling_cost"));
+                event.setMessage(extractString(raw, "message"));
+                event.setAnalyticsIds(extractString(raw, "analytics_ids"));
 
                 // Booleans
-                event.setFeatured          (extractBoolean(raw, "featured"));
-                event.setFreeSeating       (extractBoolean(raw, "free_seating"));
-                event.setHandlingCostPerc  (extractBoolean(raw, "handling_cost_perc"));
-                event.setInvitationFeature (extractBoolean(raw, "invitation_feature"));
-                event.setAddonsFeature     (extractBoolean(raw, "addons_feature"));
+                event.setFeatured(extractBoolean(raw, "featured"));
+                event.setFreeSeating(extractBoolean(raw, "free_seating"));
+                event.setHandlingCostPerc(extractBoolean(raw, "handling_cost_perc"));
+                event.setInvitationFeature(extractBoolean(raw, "invitation_feature"));
+                event.setAddonsFeature(extractBoolean(raw, "addons_feature"));
 
                 // Description JSON
                 String descJson = extractString(raw, "description");
@@ -206,6 +207,7 @@ public class EventService {
         log.info("Import finished – created={}, updated={}, skipped={}", created, updated, skipped);
         return response;
     }
+
     /* -------------------------------------------------------------------------
        Helper extractors – keep them inside EventService
        ------------------------------------------------------------------------- */
@@ -313,21 +315,21 @@ public class EventService {
         // Parse parameters - only update if provided
         String name = request.getParameter("name");
         String description = """
-        {
-          "blocks": [
-            {
-              "key": "1sgva",
-              "text": "%s",
-              "type": "unstyled",
-              "depth": 0,
-              "inlineStyleRanges": [],
-              "entityRanges": [],
-              "data": {}
-            }
-          ],
-          "entityMap": {}
-        }
-        """.formatted(request.getParameter("description"));
+                {
+                  "blocks": [
+                    {
+                      "key": "1sgva",
+                      "text": "%s",
+                      "type": "unstyled",
+                      "depth": 0,
+                      "inlineStyleRanges": [],
+                      "entityRanges": [],
+                      "data": {}
+                    }
+                  ],
+                  "entityMap": {}
+                }
+                """.formatted(request.getParameter("description"));
         String organizer = request.getParameter("organizer");
         String manager = request.getParameter("manager");
         String startDate = request.getParameter("start_date");
@@ -378,7 +380,7 @@ public class EventService {
         // Handle banner and thumbnail image updates
         String bannerImgUrl = request.getParameter("banner_img");
         String thumbnailImgUrl = request.getParameter("thumbnail_img");
-        
+
         if (bannerImgUrl != null && !bannerImgUrl.isEmpty()) {
             event.setBannerImg(bannerImgUrl);
         }
@@ -421,12 +423,12 @@ public class EventService {
                         }
 
                         TicketPackage ticketPackage;
-                        
+
                         // Check if this is an existing package (has packageId) or new package
                         if (packageNode.has("packageId")) {
                             Long packageId = packageNode.get("packageId").asLong();
                             ticketPackage = packageMap.get(packageId);
-                            
+
                             if (ticketPackage == null) {
                                 log.warn("Package ID {} not found, creating new package", packageId);
                                 ticketPackage = new TicketPackage();
@@ -467,7 +469,7 @@ public class EventService {
 
         // Reset field approvals since event was modified
         event.resetFieldApprovals();
-        
+
         event = eventRepository.save(event);
 
         // Sync to external API if event is in an active/syncable state
@@ -477,7 +479,7 @@ public class EventService {
                     // Update existing event in external API
                     Map<String, Object> externalResponse = spotSeekerApiService.updateEventInExternalApi(event.getExternalEventId(), event, spotseekerToken);
                     log.info("Event updated in external API: {}", event.getExternalEventId());
-                    
+
                     // Verify and update externalEventId if returned
                     if (externalResponse != null && externalResponse.containsKey("id")) {
                         String returnedId = externalResponse.get("id").toString();
@@ -491,7 +493,7 @@ public class EventService {
                     // Create new event in external API if it doesn't exist yet
                     Map<String, Object> externalResponse = spotSeekerApiService.createEventInExternalApi(event);
                     log.info("Event created in external API (was missing externalEventId)");
-                    
+
                     // Save the external event ID
                     if (externalResponse != null && externalResponse.containsKey("id")) {
                         event.setExternalEventId(externalResponse.get("id").toString());
@@ -524,21 +526,21 @@ public class EventService {
         // Parse all external API format parameters
         String name = request.getParameter("name");
         String description = """
-        {
-          "blocks": [
-            {
-              "key": "1sgva",
-              "text": "%s",
-              "type": "unstyled",
-              "depth": 0,
-              "inlineStyleRanges": [],
-              "entityRanges": [],
-              "data": {}
-            }
-          ],
-          "entityMap": {}
-        }
-        """.formatted(request.getParameter("description"));
+                {
+                  "blocks": [
+                    {
+                      "key": "1sgva",
+                      "text": "%s",
+                      "type": "unstyled",
+                      "depth": 0,
+                      "inlineStyleRanges": [],
+                      "entityRanges": [],
+                      "data": {}
+                    }
+                  ],
+                  "entityMap": {}
+                }
+                """.formatted(request.getParameter("description"));
         String organizer = request.getParameter("organizer");
         String manager = request.getParameter("manager");
         String startDate = request.getParameter("start_date");
@@ -583,7 +585,7 @@ public class EventService {
         event.setInvitationCount(invitationCount);
         event.setAddonsFeature(Boolean.parseBoolean(addonsFeature));
         event.setAnalyticsIds(analyticsIds);
-    event.setStatus("pending");
+        event.setStatus("pending");
 
         // Handle file uploads
         log.info("Processing multipart request, file map: {}", request.getFileMap().keySet());
@@ -627,7 +629,7 @@ public class EventService {
 
         // Save event first to get ID for ticket packages
         event = eventRepository.save(event);
-        
+
         // Parse and create ticket packages from invoice parameter
         List<TicketPackage> ticketPackages = new ArrayList<>();
         if (invoiceJson != null && !invoiceJson.trim().isEmpty() && !invoiceJson.equals("[]")) {
@@ -740,17 +742,17 @@ public class EventService {
 
         // Check if event already has an external ID
         if (event.getExternalEventId() != null && !event.getExternalEventId().isEmpty()) {
-            log.info("Event {} already has externalEventId: {}. Updating existing external event instead of creating new one.", 
+            log.info("Event {} already has externalEventId: {}. Updating existing external event instead of creating new one.",
                     eventId, event.getExternalEventId());
-            
+
             // Update the existing external event
             Map<String, Object> response = spotSeekerApiService.updateEventInExternalApi(
                     event.getExternalEventId(), event, apiToken);
-            
+
             if (response != null) {
                 log.info("✅ Successfully updated external event {} for local event {}", event.getExternalEventId(), eventId);
                 log.info("External API update response: {}", response);
-                
+
                 // If external response contains a status, map it to local status and persist
                 try {
                     Object dataObj = response.get("data");
@@ -776,7 +778,7 @@ public class EventService {
             } else {
                 log.warn("⚠️ External API returned null response when updating event {}", eventId);
             }
-            
+
             // No need to update externalEventId as it remains the same
             return;
         }
@@ -788,10 +790,10 @@ public class EventService {
         if (response != null) {
             log.info("External API response keys: {}", response.keySet());
             log.info("Full external API response: {}", response);
-            
+
             // Try to find the event ID in various possible response structures
             String externalEventId = null;
-            
+
             // Check direct 'id' field
             if (response.containsKey("id")) {
                 externalEventId = response.get("id").toString();
@@ -801,12 +803,12 @@ public class EventService {
             else if (response.containsKey("data")) {
                 Object dataObj = response.get("data");
                 log.info("Found 'data' field, type: {}", dataObj != null ? dataObj.getClass().getName() : "null");
-                
+
                 if (dataObj instanceof Map) {
                     @SuppressWarnings("unchecked")
                     Map<String, Object> data = (Map<String, Object>) dataObj;
                     log.info("Data map keys: {}", data.keySet());
-                    
+
                     if (data.containsKey("id")) {
                         externalEventId = data.get("id").toString();
                         log.info("Found ID in data.id field: {}", externalEventId);
@@ -837,12 +839,12 @@ public class EventService {
                     }
                 }
             }
-            
+
             if (externalEventId != null && !externalEventId.isEmpty()) {
                 event.setExternalEventId(externalEventId);
                 event = eventRepository.save(event);
                 log.info("✅ Successfully created external event with ID {} for local event {}", externalEventId, eventId);
-                
+
                 // If external response contains a status, map it to local status and persist
                 try {
                     Object dataObj = response.get("data");
@@ -886,53 +888,53 @@ public class EventService {
                 log.warn("Response does not contain 'data' map, cannot extract package IDs");
                 return;
             }
-            
+
             @SuppressWarnings("unchecked")
             Map<String, Object> data = (Map<String, Object>) dataObj;
-            
+
             // Get the packages array - try both 'ticket_packages' and 'invoice' field names
             Object packagesObj = data.get("ticket_packages");
             if (packagesObj == null) {
                 packagesObj = data.get("invoice");
             }
-            
+
             if (!(packagesObj instanceof List)) {
                 log.warn("Response data does not contain 'ticket_packages' or 'invoice' array, cannot extract package IDs");
                 log.warn("Available keys in data: {}", data.keySet());
                 return;
             }
-            
+
             @SuppressWarnings("unchecked")
             List<Map<String, Object>> externalPackages = (List<Map<String, Object>>) packagesObj;
-            
+
             // Get local ticket packages for this event (only ACTIVE ones)
             List<TicketPackage> localPackages = ticketPackageRepository.findByEvent(event).stream()
                     .filter(pkg -> pkg.getStatus() == TicketPackage.TicketStatus.ACTIVE)
                     .toList();
-            
-            log.info("Processing {} external packages and {} local packages", 
+
+            log.info("Processing {} external packages and {} local packages",
                     externalPackages.size(), localPackages.size());
-            
+
             // Match external packages with local packages by name and update external IDs
             int matchedCount = 0;
             int skippedCount = 0;
-            
+
             for (Map<String, Object> externalPkg : externalPackages) {
                 // Try both 'name' and 'packageName' fields
                 String externalPackageName = (String) externalPkg.get("name");
                 if (externalPackageName == null) {
                     externalPackageName = (String) externalPkg.get("packageName");
                 }
-                
+
                 Object externalIdObj = externalPkg.get("id");
-                
+
                 if (externalPackageName == null || externalIdObj == null) {
                     log.warn("External package missing name or id: {}", externalPkg);
                     continue;
                 }
-                
+
                 String externalPackageId = externalIdObj.toString();
-                
+
                 // Find matching local package by name
                 for (TicketPackage localPkg : localPackages) {
                     if (localPkg.getName().equals(externalPackageName)) {
@@ -941,26 +943,26 @@ public class EventService {
                             localPkg.setExternalPackageId(externalPackageId);
                             ticketPackageRepository.save(localPkg);
                             matchedCount++;
-                            log.info("✅ Saved NEW external package ID {} for local package: {}", 
+                            log.info("✅ Saved NEW external package ID {} for local package: {}",
                                     externalPackageId, localPkg.getName());
                         } else if (localPkg.getExternalPackageId().equals(externalPackageId)) {
                             // ID matches - this is expected for updates
                             skippedCount++;
-                            log.info("⏭️ External package ID already correct for: {} (ID: {})", 
+                            log.info("⏭️ External package ID already correct for: {} (ID: {})",
                                     localPkg.getName(), externalPackageId);
                         } else {
                             // ID mismatch - this might indicate a problem
-                            log.warn("⚠️ External package ID mismatch for: {}. Local: {}, External: {}", 
+                            log.warn("⚠️ External package ID mismatch for: {}. Local: {}, External: {}",
                                     localPkg.getName(), localPkg.getExternalPackageId(), externalPackageId);
                         }
                         break; // Found match, move to next external package
                     }
                 }
             }
-            
-            log.info("✅ Package ID sync complete: {} new IDs saved, {} already correct, {} total external packages", 
+
+            log.info("✅ Package ID sync complete: {} new IDs saved, {} already correct, {} total external packages",
                     matchedCount, skippedCount, externalPackages.size());
-            
+
         } catch (Exception e) {
             log.error("Error extracting package IDs from response", e);
             // Don't throw exception - package ID sync is not critical enough to fail the whole operation
@@ -1035,10 +1037,13 @@ public class EventService {
         if (approvalDto.getDateApproved() != null) event.setDateApproved(approvalDto.getDateApproved());
         if (approvalDto.getTypeApproved() != null) event.setTypeApproved(approvalDto.getTypeApproved());
         if (approvalDto.getSubTypeApproved() != null) event.setSubTypeApproved(approvalDto.getSubTypeApproved());
-        if (approvalDto.getDescriptionApproved() != null) event.setDescriptionApproved(approvalDto.getDescriptionApproved());
+        if (approvalDto.getDescriptionApproved() != null)
+            event.setDescriptionApproved(approvalDto.getDescriptionApproved());
         if (approvalDto.getBannerImgApproved() != null) event.setBannerImgApproved(approvalDto.getBannerImgApproved());
-        if (approvalDto.getThumbnailImgApproved() != null) event.setThumbnailImgApproved(approvalDto.getThumbnailImgApproved());
-        if (approvalDto.getTrailerUrlApproved() != null) event.setTrailerUrlApproved(approvalDto.getTrailerUrlApproved());
+        if (approvalDto.getThumbnailImgApproved() != null)
+            event.setThumbnailImgApproved(approvalDto.getThumbnailImgApproved());
+        if (approvalDto.getTrailerUrlApproved() != null)
+            event.setTrailerUrlApproved(approvalDto.getTrailerUrlApproved());
 
         event.setReviewedAt(LocalDateTime.now());
         event.setReviewedBy(adminId);
@@ -1051,7 +1056,7 @@ public class EventService {
             // mark as pending since it needs ticket packages
             event.setStatus("pending");
             event = eventRepository.save(event);
-            
+
             Map<String, Object> response = new HashMap<>();
             response.put("success", false);
             response.put("message", "Event must have at least one ticket package before approval");
@@ -1060,7 +1065,7 @@ public class EventService {
             return response;
         }
 
-    // Auto-approve all ticket packages when event is approved
+        // Auto-approve all ticket packages when event is approved
         boolean allEventFieldsApproved = event.areAllFieldsApproved();
         if (allEventFieldsApproved) {
             for (TicketPackage pkg : ticketPackages) {
@@ -1101,12 +1106,12 @@ public class EventService {
         }
 
         event = eventRepository.save(event);
-        
-    Map<String, Object> response = new HashMap<>();
-    response.put("success", true);
-    response.put("message", isEventStatusActive(event.getStatus())
-        ? "Event approved and synced to external API successfully"
-        : "Event marked as pending changes");
+
+        Map<String, Object> response = new HashMap<>();
+        response.put("success", true);
+        response.put("message", isEventStatusActive(event.getStatus())
+                ? "Event approved and synced to external API successfully"
+                : "Event marked as pending changes");
         response.put("event", mapEventToResponse(event));
         response.put("ticket_packages_count", ticketPackages.size());
         response.put("ticket_packages_approved", allTicketPackagesApproved);
@@ -1217,4 +1222,106 @@ public class EventService {
                 ))
                 .collect(Collectors.toList());
     }
+
+    public EventApplicationStatusDto reviewApplication(EventApplicationReviewDto reviewDto, Long adminId) {
+        Event event = eventRepository.findById(reviewDto.getEventId())
+                .orElseThrow(() -> new ResourceNotFoundException("Event not found with ID: " + reviewDto.getEventId()));
+
+        List<String> rejectedFields;
+        String status;
+
+        if (reviewDto.getApplicationStatus() != null) {
+            // Handle simplified format
+            status = reviewDto.getApplicationStatus();
+            rejectedFields = reviewDto.getFieldsToResolve() != null ? reviewDto.getFieldsToResolve() : new ArrayList<>();
+        } else {
+            // Handle individual field format (backward compatibility)
+            rejectedFields = collectRejectedFields(reviewDto);
+
+            // Determine application status based on rejected fields
+            if (rejectedFields.isEmpty()) {
+                status = "ACCEPTED";
+            } else {
+                status = "REJECTED";
+            }
+        }
+
+        event.setStatus(status);
+        event.setReviewedBy(adminId);
+        event.setReviewedAt(LocalDateTime.now());
+
+        if (reviewDto.getAdminNotes() != null) {
+            if (status.equals("REJECTED")) {
+
+                event.setRejectionReason(reviewDto.getAdminNotes());
+
+
+            }
+
+            if (rejectedFields.isEmpty()) {
+                event.setRejectedFields(null);
+            } else {
+                try {
+                    event.setRejectedFields(objectMapper.writeValueAsString(rejectedFields));
+                } catch (JsonProcessingException e) {
+                    throw new RuntimeException("Failed to serialize rejected fields", e);
+                }
+            }
+
+
+
+
+        }
+
+
+        event = eventRepository.save(event);
+
+        return buildApplicationStatusDto(event, rejectedFields);
+
+
+    }
+
+
+
+    private EventApplicationStatusDto buildApplicationStatusDto(Event event, List<String> rejectedFields) {
+
+        return EventApplicationStatusDto.builder()
+                .eventId(event.getId())
+                .status(event.getStatus())
+                .adminNotes(event.getRejectionReason())
+                .fieldsToResolve(rejectedFields)
+                .reviewedAt(event.getReviewedAt())
+                .reviewedBy(event.getReviewedBy())
+                .submittedAt(event.getCreatedAt())
+                .lastUpdatedAt(event.getUpdatedAt())
+                .build();
+    }
+
+    private List<String> collectRejectedFields(EventApplicationReviewDto reviewDto) {
+
+        List<String>  rejectedFields = new ArrayList<>();
+
+
+
+        if(Boolean.FALSE.equals(reviewDto.getEventName())) {
+            rejectedFields.add("eventName");
+        }
+        if(Boolean.FALSE.equals(reviewDto.getEventDescription())) {
+            rejectedFields.add("eventDescription");
+        }
+        if(Boolean.FALSE.equals(reviewDto.getEventDate())) {
+            rejectedFields.add("eventDate");
+        }
+        if(Boolean.FALSE.equals(reviewDto.getOrganizationDetails())) {
+            rejectedFields.add("organizationDetails");
+        }
+        if(Boolean.FALSE.equals(reviewDto.getOrganizerDetails())) {
+            rejectedFields.add("organizerDetails");
+        }
+
+        return rejectedFields;
+    }
+
 }
+
+
