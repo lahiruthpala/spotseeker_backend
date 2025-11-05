@@ -275,20 +275,13 @@ public class PartnerRegistrationService {
      * Admin: Reject registration request
      */
     @Transactional
-    public PartnerRegistrationResponseDto rejectRequest(Long requestId, Long adminId, String reason, String notes) {
+    public PartnerRegistrationResponseDto rejectRequest(Long requestId, String reason) {
         PartnerRegistrationRequest request = registrationRequestRepository.findById(requestId)
                 .orElseThrow(() -> new ResourceNotFoundException("Registration request not found"));
-
-        if (request.getStatus() != PartnerRegistrationRequest.RequestStatus.PENDING_APPROVAL) {
-            throw new BadRequestException("Request is not pending approval");
-        }
 
         // Update registration request
         request.setStatus(PartnerRegistrationRequest.RequestStatus.REJECTED);
         request.setRejectionReason(reason);
-        request.setAdminNotes(notes);
-        request.setApprovedBy(adminId);
-        request.setApprovedAt(LocalDateTime.now());
         registrationRequestRepository.save(request);
 
         // Send rejection email
