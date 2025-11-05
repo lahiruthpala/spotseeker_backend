@@ -123,7 +123,14 @@ public class AdminController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int limit) {
 
-        Pageable pageable = PageRequest.of(page, limit);
+
+//        Pageable pageable = PageRequest.of(page, limit,
+//                Sort.by(Sort.Direction.DESC, "updatedAt"));
+//        Page<Partner> partners;
+
+
+
+        Pageable pageable = PageRequest.of(page, limit, Sort.by(Sort.Direction.DESC, "updatedAt"));
         Page<Event> events;
 
         if (status != null) {
@@ -366,6 +373,27 @@ public class AdminController {
         PartnerApplicationStatusDto result = partnerApplicationService.reviewApplication(reviewDto, adminId);
 
         return ResponseEntity.ok(result);
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+
     }
 
     /**
