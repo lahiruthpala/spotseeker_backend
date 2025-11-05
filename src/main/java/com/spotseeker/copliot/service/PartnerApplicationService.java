@@ -26,28 +26,35 @@ public class PartnerApplicationService {
 
     /**
      * Review a partner application
-     * If any field is marked as not approved (false), the application is rejected
-     * If all fields are approved (true/null treated as approved), the application is accepted
+     * Supports both simplified format (applicationStatus + fieldsToResolve) and individual field format
      */
     @Transactional
     public PartnerApplicationStatusDto reviewApplication(PartnerApplicationReviewDto reviewDto, Long adminId) {
         Partner partner = partnerRepository.findById(reviewDto.getPartnerId())
                 .orElseThrow(() -> new ResourceNotFoundException("Partner not found with ID: " + reviewDto.getPartnerId()));
 
-        // Collect fields that are not approved (false)
-        List<String> rejectedFields = collectRejectedFields(reviewDto);
-
-        // Determine application status
+        List<String> rejectedFields;
         PartnerApplicationStatus status;
-        if (rejectedFields.isEmpty()) {
-            status = PartnerApplicationStatus.ACCEPTED;
-            partner.setRejectedFields(null);
-        } else {
-            status = PartnerApplicationStatus.REJECTED;
+
+        // Check if using simplified format (applicationStatus + fieldsToResolve)
+        if (reviewDto.getApplicationStatus() != null) {
+            // Handle simplified format
             try {
-                partner.setRejectedFields(objectMapper.writeValueAsString(rejectedFields));
-            } catch (JsonProcessingException e) {
-                throw new RuntimeException("Failed to serialize rejected fields", e);
+                status = PartnerApplicationStatus.valueOf(reviewDto.getApplicationStatus().toUpperCase());
+            } catch (IllegalArgumentException e) {
+                throw new IllegalArgumentException("Invalid application status: " + reviewDto.getApplicationStatus());
+            }
+
+            rejectedFields = reviewDto.getFieldsToResolve() != null ? reviewDto.getFieldsToResolve() : new ArrayList<>();
+        } else {
+            // Handle individual field format (backward compatibility)
+            rejectedFields = collectRejectedFields(reviewDto);
+
+            // Determine application status based on rejected fields
+            if (rejectedFields.isEmpty()) {
+                status = PartnerApplicationStatus.ACCEPTED;
+            } else {
+                status = PartnerApplicationStatus.REJECTED;
             }
         }
 
@@ -58,6 +65,17 @@ public class PartnerApplicationService {
         
         if (reviewDto.getAdminNotes() != null) {
             partner.setAdminNotes(reviewDto.getAdminNotes());
+        }
+
+        // Handle rejected fields
+        if (rejectedFields.isEmpty()) {
+            partner.setRejectedFields(null);
+        } else {
+            try {
+                partner.setRejectedFields(objectMapper.writeValueAsString(rejectedFields));
+            } catch (JsonProcessingException e) {
+                throw new RuntimeException("Failed to serialize rejected fields", e);
+            }
         }
 
         partner = partnerRepository.save(partner);

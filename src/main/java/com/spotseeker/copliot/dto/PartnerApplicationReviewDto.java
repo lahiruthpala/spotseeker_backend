@@ -4,10 +4,11 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import java.util.List;
 
 /**
  * DTO for reviewing partner applications
- * Each field represents whether that field is approved (true) or has issues (false/null)
+ * Supports both individual field approval format and simplified format with applicationStatus and fieldsToResolve
  */
 @Data
 @NoArgsConstructor
@@ -17,7 +18,11 @@ public class PartnerApplicationReviewDto {
     // Partner ID is set from path variable, not from request body
     private Long partnerId;
 
-    // Company Profile fields
+    // Simplified format fields
+    private String applicationStatus;  // "ACCEPTED" or "REJECTED"
+    private List<String> fieldsToResolve;  // Array of field names that need to be resolved
+
+    // Company Profile fields (for backward compatibility)
     private Boolean organizationNameApproved;
     private Boolean businessEmailApproved;
     private Boolean registeredAddressApproved;
@@ -25,13 +30,13 @@ public class PartnerApplicationReviewDto {
     private Boolean instagramUrlApproved;
     private Boolean facebookUrlApproved;
 
-    // Bank Details fields
+    // Bank Details fields (for backward compatibility)
     private Boolean bankNameApproved;
     private Boolean accountNumberApproved;
     private Boolean accountHolderNameApproved;
     private Boolean branchApproved;
 
-    // Organizer Information fields
+    // Organizer Information fields (for backward compatibility)
     private Boolean organizerNameApproved;
     private Boolean organizerMobileApproved;
     private Boolean organizerAddressApproved;
@@ -40,7 +45,7 @@ public class PartnerApplicationReviewDto {
     private Boolean idFrontFileApproved;
     private Boolean idBackFileApproved;
 
-    // Partnership Agreement fields
+    // Partnership Agreement fields (for backward compatibility)
     private Boolean agreementAcceptedApproved;
     private Boolean signatureFileApproved;
 
