@@ -18,4 +18,7 @@ public interface PartnerRepository extends JpaRepository<Partner, Long> {
     boolean existsByBusinessEmail(String email);
     Page<Partner> findByRegistrationStatus(Partner.RegistrationStatus status, Pageable pageable);
     Page<Partner> findByApplicationStatus(PartnerApplicationStatus status, Pageable pageable);
+    Page<Partner> findByOnboardingStep(Partner.OnboardingStep onboardingStep, Pageable pageable);
+    Page<Partner> findByApplicationStatusAndOnboardingStep(PartnerApplicationStatus applicationStatus, Partner.OnboardingStep onboardingStep, Pageable pageable);
+    Page<Partner> findByRegistrationStatusAndOnboardingStep(Partner.RegistrationStatus registrationStatus, Partner.OnboardingStep onboardingStep, Pageable pageable);
 }
