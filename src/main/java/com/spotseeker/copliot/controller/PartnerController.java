@@ -5,6 +5,7 @@ import com.spotseeker.copliot.dto.PartnerUpdateDto;
 import com.spotseeker.copliot.dto.PartnerApplicationStatusDto;
 import com.spotseeker.copliot.dto.WithdrawalRequestDto;
 import com.spotseeker.copliot.dto.WithdrawalResponseDto;
+import com.spotseeker.copliot.exception.ResourceNotFoundException;
 import com.spotseeker.copliot.model.Partner;
 import com.spotseeker.copliot.service.PartnerService;
 import com.spotseeker.copliot.service.FinanceService;
@@ -14,8 +15,7 @@ import jakarta.validation.Valid;
 
 import java.util.HashMap;
 
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
+import org.springframework.http.*;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -71,6 +71,32 @@ public class PartnerController {
         Long userId = Long.parseLong(authentication.getName());
         PartnerApplicationStatusDto status = partnerApplicationService.getApplicationStatus(userId);
         return ResponseEntity.ok(status);
+    }
+
+    @GetMapping("/application-download")
+    public ResponseEntity<byte[]> downloadApplication(Authentication authentication) {
+        try {
+            Long userId = Long.parseLong(authentication.getName());
+            byte[] pdfData = partnerApplicationService.generateApplicationPdf(userId);
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_PDF);
+            headers.setContentDisposition(
+                    ContentDisposition.attachment()
+                            .filename("partner_application_" + userId + ".pdf")
+                            .build()
+            );
+            headers.setContentLength(pdfData.length);
+
+            return ResponseEntity.ok()
+                    .headers(headers)
+                    .body(pdfData);
+
+        } catch (ResourceNotFoundException e) {
+            return ResponseEntity.notFound().build();
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
     }
 
     @GetMapping("/finance")

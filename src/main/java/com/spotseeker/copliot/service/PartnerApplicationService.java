@@ -12,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -23,6 +24,7 @@ public class PartnerApplicationService {
 
     private final PartnerRepository partnerRepository;
     private final ObjectMapper objectMapper;
+    private final PdfGenerationService pdfGenerationService;
 
     /**
      * Review a partner application
@@ -174,5 +176,12 @@ public class PartnerApplicationService {
                 .submittedAt(partner.getCreatedAt())
                 .lastUpdatedAt(partner.getUpdatedAt())
                 .build();
+    }
+
+    /**
+     * Generate partner application PDF - delegates to PdfGenerationService
+     */
+    public byte[] generateApplicationPdf(Long userId) {
+        return pdfGenerationService.generatePartnerApplicationPdf(userId);
     }
 }
