@@ -21,6 +21,15 @@
             </excludes>
         </fileSet>
         
+        <!-- Include Procfile -->
+        <fileSet>
+            <directory>${project.basedir}</directory>
+            <outputDirectory>/</outputDirectory>
+            <includes>
+                <include>Procfile</include>
+            </includes>
+        </fileSet>
+        
         <!-- Include .platform directory for Nginx config -->
         <fileSet>
             <directory>${project.basedir}/.platform</directory>

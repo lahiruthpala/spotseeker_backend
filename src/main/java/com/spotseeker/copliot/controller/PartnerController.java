@@ -1,5 +1,6 @@
 package com.spotseeker.copliot.controller;
 
+import com.spotseeker.copliot.dto.*;
 import com.spotseeker.copliot.dto.PartnerRegistrationDto;
 import com.spotseeker.copliot.dto.PartnerUpdateDto;
 import com.spotseeker.copliot.dto.PartnerApplicationStatusDto;
@@ -7,10 +8,7 @@ import com.spotseeker.copliot.dto.WithdrawalRequestDto;
 import com.spotseeker.copliot.dto.WithdrawalResponseDto;
 import com.spotseeker.copliot.exception.ResourceNotFoundException;
 import com.spotseeker.copliot.model.Partner;
-import com.spotseeker.copliot.service.PartnerService;
-import com.spotseeker.copliot.service.FinanceService;
-import com.spotseeker.copliot.service.PartnerApplicationService;
-import com.spotseeker.copliot.service.WithdrawalService;
+import com.spotseeker.copliot.service.*;
 import jakarta.validation.Valid;
 
 import java.util.HashMap;
@@ -32,12 +30,14 @@ public class PartnerController {
     private final FinanceService financeService;
     private final PartnerApplicationService partnerApplicationService;
     private final WithdrawalService withdrawalService;
+    private final AuthService authService;
 
-    public PartnerController(PartnerService partnerService, FinanceService financeService, PartnerApplicationService partnerApplicationService, WithdrawalService withdrawalService) {
+    public PartnerController(PartnerService partnerService, FinanceService financeService, PartnerApplicationService partnerApplicationService, WithdrawalService withdrawalService, AuthService authService) {
         this.partnerService = partnerService;
         this.financeService = financeService;
         this.partnerApplicationService = partnerApplicationService; 
         this.withdrawalService = withdrawalService;
+        this.authService = authService;
     }
 
     @PostMapping("/register")
@@ -120,6 +120,16 @@ public class PartnerController {
         Map<String, Object> response = new HashMap<>();
         response.put("success", true);
         response.put("data", responseDto);
+        return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/coordinator/register")
+    public ResponseEntity<LoginResponseDto> registerAdmin(
+            @RequestParam Long eventId,
+            @Valid @RequestBody RegisterRequestDto request,
+            Authentication authentication) {
+        Long managerId = Long.parseLong(authentication.getName());
+        LoginResponseDto response = authService.registerCoordinator(request, managerId, eventId);
         return ResponseEntity.ok(response);
     }
 }

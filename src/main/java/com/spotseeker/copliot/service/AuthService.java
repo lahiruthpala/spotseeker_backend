@@ -2,9 +2,11 @@ package com.spotseeker.copliot.service;
 
 import com.spotseeker.copliot.dto.*;
 import com.spotseeker.copliot.exception.ResourceNotFoundException;
+import com.spotseeker.copliot.model.Coordinator;
 import com.spotseeker.copliot.model.Partner;
 import com.spotseeker.copliot.model.RefreshToken;
 import com.spotseeker.copliot.model.User;
+import com.spotseeker.copliot.repository.CoordinatorRepository;
 import com.spotseeker.copliot.repository.PartnerRepository;
 import com.spotseeker.copliot.repository.UserRepository;
 import com.spotseeker.copliot.security.JwtTokenProvider;
@@ -26,6 +28,7 @@ public class AuthService {
     private final JwtTokenProvider jwtTokenProvider;
     private final RefreshTokenService refreshTokenService;
     private final OtpService otpService;
+    private final CoordinatorRepository coordinatorRepository;
 
     @Transactional
     public LoginResponseDto register(RegisterRequestDto request) {
@@ -179,4 +182,43 @@ public class AuthService {
                         .build())
                 .build();
     }
+
+    @Transactional
+    public LoginResponseDto registerCoordinator(RegisterRequestDto request, Long managerId, Long eventId) {
+        if (userRepository.existsByEmail(request.getEmail())) {
+            throw new BadCredentialsException("Email already exists");
+        }
+
+        User user = new User();
+        user.setEmail(request.getEmail());
+        user.setMobile(request.getMobile());
+        user.setName(request.getName());
+        user.setPassword(passwordEncoder.encode(request.getPassword()));
+        user.setUserType(User.UserType.COORDINATOR);
+        user.setStatus(User.UserStatus.APPROVED);
+        user.setProfileComplete(true);
+        user.setMobileVerified(true);
+
+        user = userRepository.save(user);
+
+        Coordinator coordinator = new Coordinator();
+        coordinator.setUserId(user.getId());
+        coordinator.setManagerId(managerId);
+        coordinator.setEventId(eventId);
+
+        coordinator = coordinatorRepository.save(coordinator);
+
+        return LoginResponseDto.builder()
+                .user(LoginResponseDto.UserDto.builder()
+                        .id(user.getId().toString())
+                        .email(user.getEmail())
+                        .mobile(user.getMobile())
+                        .userType(user.getUserType().name().toLowerCase())
+                        .status(user.getStatus().name().toLowerCase())
+                        .profileComplete(user.getProfileComplete())
+                        .build())
+                .build();
+    }
+
+
 }
