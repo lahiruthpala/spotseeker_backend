@@ -56,21 +56,22 @@ public class AccessService {
      * Grant multiple pages to a user in a context (creates coordinator if needed)
      */
     @Transactional
-    public void assignPages(Long userId, Long eventId, PagePermissionRequest request) {
-        Coordinator coordinator = coordinatorRepo
-                .findByUserIdAndEventId(userId, eventId)
+    public void assignPages(Long userId, Long eventId, PagePermissionRequest request, Long adminId) {
+        Coordinator coordinator = coordinatorRepo.findByUserIdAndEventId(userId, eventId)
                 .or(() -> {
                     if (eventId == -1) {
                         return Optional.empty();
                     }
-                    // 3. Fallback: look for a coordinator that belongs to "global"(Access to all events) eventId = 0
-                    return coordinatorRepo.findByUserIdAndEventId(userId, -1L);
+                    // Fallback: check for global coordinator (eventId = 0)
+                    return coordinatorRepo.findByUserIdAndEventId(userId, 0L);
                 })
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Coordinator not found for userId: " + userId +
-                                (eventId == 0 ? "" : " and eventId: " + eventId) +
-                                " (also checked eventId = 0)"
-                ));
+                .orElseGet(() -> {
+                    Coordinator newCoordinator = new Coordinator();
+                    newCoordinator.setUserId(userId);
+                    newCoordinator.setEventId(eventId != -1 ? eventId : 0L); // use 0 for global access
+                    newCoordinator.setManagerId(adminId);
+                    return newCoordinator;
+                });
 
         // 2. Clear ALL current pages
         coordinator.getAccessiblePages().clear();

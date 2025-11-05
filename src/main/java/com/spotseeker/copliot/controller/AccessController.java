@@ -5,6 +5,7 @@ import com.spotseeker.copliot.model.Page;
 import com.spotseeker.copliot.service.AccessService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -31,10 +32,12 @@ public class AccessController {
 
     @PostMapping("/grant")
     public ResponseEntity<String> grantPages(
+            Authentication authentication,
             @RequestParam Long userId,
             @RequestParam(required = false) Long eventId,//Event ID can be -1 for global access
             @RequestBody PagePermissionRequest request) {
-        accessService.assignPages(userId, eventId, request);
+        Long adminId = Long.parseLong(authentication.getName());
+        accessService.assignPages(userId, eventId, request, adminId);
         return ResponseEntity.ok("Pages granted successfully");
     }
 

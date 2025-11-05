@@ -16,6 +16,7 @@ import org.springframework.util.AntPathMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.util.List;
 
 @Component
 @Order(2)  // After JWT filter
@@ -55,7 +56,7 @@ public class AccessControlFilter extends OncePerRequestFilter {
         }
 
         // 4. ONLY if COORDINATOR → check path in DB
-        if ("COORDINATOR".equalsIgnoreCase(userType)) {
+        if (List.of("coordinator", "partner").contains(userType.toLowerCase())) {
             boolean pathAllowed = pageRepository.findAll().stream()
                     .anyMatch(page -> {
                         var paths = page.getBackEndPaths();
