@@ -1,21 +1,19 @@
 package com.spotseeker.copliot.controller;
 
+import com.spotseeker.copliot.dto.*;
 import com.spotseeker.copliot.dto.PartnerRegistrationDto;
 import com.spotseeker.copliot.dto.PartnerUpdateDto;
 import com.spotseeker.copliot.dto.PartnerApplicationStatusDto;
 import com.spotseeker.copliot.dto.WithdrawalRequestDto;
 import com.spotseeker.copliot.dto.WithdrawalResponseDto;
+import com.spotseeker.copliot.exception.ResourceNotFoundException;
 import com.spotseeker.copliot.model.Partner;
-import com.spotseeker.copliot.service.PartnerService;
-import com.spotseeker.copliot.service.FinanceService;
-import com.spotseeker.copliot.service.PartnerApplicationService;
-import com.spotseeker.copliot.service.WithdrawalService;
+import com.spotseeker.copliot.service.*;
 import jakarta.validation.Valid;
 
 import java.util.HashMap;
 
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
+import org.springframework.http.*;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -32,12 +30,14 @@ public class PartnerController {
     private final FinanceService financeService;
     private final PartnerApplicationService partnerApplicationService;
     private final WithdrawalService withdrawalService;
+    private final AuthService authService;
 
-    public PartnerController(PartnerService partnerService, FinanceService financeService, PartnerApplicationService partnerApplicationService, WithdrawalService withdrawalService) {
+    public PartnerController(PartnerService partnerService, FinanceService financeService, PartnerApplicationService partnerApplicationService, WithdrawalService withdrawalService, AuthService authService) {
         this.partnerService = partnerService;
         this.financeService = financeService;
         this.partnerApplicationService = partnerApplicationService; 
         this.withdrawalService = withdrawalService;
+        this.authService = authService;
     }
 
     @PostMapping("/register")
@@ -73,6 +73,32 @@ public class PartnerController {
         return ResponseEntity.ok(status);
     }
 
+    @GetMapping("/application-download")
+    public ResponseEntity<byte[]> downloadApplication(Authentication authentication) {
+        try {
+            Long userId = Long.parseLong(authentication.getName());
+            byte[] pdfData = partnerApplicationService.generateApplicationPdf(userId);
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_PDF);
+            headers.setContentDisposition(
+                    ContentDisposition.attachment()
+                            .filename("partner_application_" + userId + ".pdf")
+                            .build()
+            );
+            headers.setContentLength(pdfData.length);
+
+            return ResponseEntity.ok()
+                    .headers(headers)
+                    .body(pdfData);
+
+        } catch (ResourceNotFoundException e) {
+            return ResponseEntity.notFound().build();
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+    }
+
     @GetMapping("/finance")
     public ResponseEntity<Map<String, Object>> getManagerFinanceById(
             Authentication authentication,
@@ -94,6 +120,16 @@ public class PartnerController {
         Map<String, Object> response = new HashMap<>();
         response.put("success", true);
         response.put("data", responseDto);
+        return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/coordinator/register")
+    public ResponseEntity<LoginResponseDto> registerAdmin(
+            @RequestParam Long eventId,
+            @Valid @RequestBody RegisterRequestDto request,
+            Authentication authentication) {
+        Long managerId = Long.parseLong(authentication.getName());
+        LoginResponseDto response = authService.registerCoordinator(request, managerId, eventId);
         return ResponseEntity.ok(response);
     }
 }

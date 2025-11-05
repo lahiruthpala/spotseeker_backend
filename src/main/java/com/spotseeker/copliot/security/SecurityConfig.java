@@ -22,9 +22,11 @@ import java.util.List;
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final AccessControlFilter accessControlFilter;
 
-    public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter) {
+    public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter, AccessControlFilter accessControlFilter) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
+        this.accessControlFilter = accessControlFilter;
     }
 
     @Bean
@@ -87,6 +89,9 @@ public class SecurityConfig {
                         .requestMatchers("/api/auth/partner/become/status").permitAll()
                         .requestMatchers("/api/auth/admin/register").permitAll()
                         .requestMatchers("/api/events/**").permitAll()
+                        .requestMatchers("/api/admin/partner-requests/approve").permitAll()
+                        .requestMatchers("/api/admin/**").permitAll()
+                        .requestMatchers("/api/partners/application-download").permitAll()
                         // Public event validation endpoint (for QR scanning)
                         .requestMatchers(HttpMethod.POST, "/api/events/*/validate-ticket").permitAll()
                         // Development endpoints
@@ -96,6 +101,7 @@ public class SecurityConfig {
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+//                .addFilterAfter(accessControlFilter, JwtAuthenticationFilter.class);
 
         // For H2 Console
         http.headers(headers -> headers.frameOptions(frame -> frame.sameOrigin()));
