@@ -4,11 +4,7 @@ import com.spotseeker.copliot.dto.*;
 import com.spotseeker.copliot.exception.BadRequestException;
 import com.spotseeker.copliot.exception.ResourceNotFoundException;
 import com.spotseeker.copliot.model.*;
-import com.spotseeker.copliot.repository.PartnerRepository;
-import com.spotseeker.copliot.repository.UserRepository;
-import com.spotseeker.copliot.repository.EventRepository;
-import com.spotseeker.copliot.repository.TicketPackageRepository;
-import com.spotseeker.copliot.repository.WithdrawalRepository;
+import com.spotseeker.copliot.repository.*;
 import com.spotseeker.copliot.service.PartnerRegistrationService;
 import com.spotseeker.copliot.service.PartnerApplicationService;
 import com.spotseeker.copliot.service.EventService;
@@ -37,6 +33,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AdminController {
 
+
     private final UserRepository userRepository;
     private final PartnerRepository partnerRepository;
     private final EventRepository eventRepository;
@@ -46,6 +43,7 @@ public class AdminController {
     private final PartnerApplicationService partnerApplicationService;
     private final EventService eventService;
     private final S3FileService s3FileService;
+
 
     @Value("${spotseeker.api.token}")
     private String apiToken;
@@ -100,6 +98,9 @@ public class AdminController {
         User user = userRepository.findById(partnerId)
                 .orElseThrow(() -> new RuntimeException("Partner not found"));
 
+
+
+
         User.UserStatus status = User.UserStatus.valueOf(request.get("status").toUpperCase());
         user.setStatus(status);
         userRepository.save(user);
@@ -108,6 +109,8 @@ public class AdminController {
         response.put("message", "Partner status updated successfully");
         return ResponseEntity.ok(response);
     }
+
+
 
     @GetMapping("/events")
     @PreAuthorize("hasRole('ADMIN')")
@@ -305,7 +308,7 @@ public class AdminController {
             return ResponseEntity.status(403).build();
         }
 
-        System.out.println("Admin approving/rejecting partner request: " + request);
+
 
         // Get admin user ID from authentication (subject contains user ID)
         Long adminId = Long.parseLong(authentication.getName());
@@ -325,9 +328,9 @@ public class AdminController {
         } else if ("reject".equalsIgnoreCase(request.getAction())) {
             response = partnerRegistrationService.rejectRequest(
                     request.getRequestId(),
-                    admin.getId(),
-                    request.getRejectionReason(),
-                    request.getNotes()
+
+                    request.getRejectionReason()
+
             );
         } else {
             throw new RuntimeException("Invalid action. Must be 'approve' or 'reject'");
@@ -335,6 +338,10 @@ public class AdminController {
 
         return ResponseEntity.ok(response);
     }
+
+
+
+
 
     /**
      * Review a partner application
