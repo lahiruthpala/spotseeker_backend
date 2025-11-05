@@ -19,5 +19,11 @@ public class PartnerApprovalDto {
     private String notes;
 
     private String rejectionReason;
+
+    private String password;
+
+    private boolean emailNotification;
+
+    private boolean whatsAppNotification;
 }
 

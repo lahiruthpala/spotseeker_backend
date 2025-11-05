@@ -19,6 +19,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -274,7 +275,8 @@ public class AdminController {
             return ResponseEntity.status(403).build();
         }
 
-        Pageable pageable = PageRequest.of(page, limit);
+        Pageable pageable = PageRequest.of(page, limit,
+       Sort.Direction.DESC, "createdAt");
         Page<PartnerRegistrationRequest> requests;
 
         if (status != null && status.equals("PENDING_APPROVAL")) {
@@ -303,6 +305,8 @@ public class AdminController {
             return ResponseEntity.status(403).build();
         }
 
+        System.out.println("Admin approving/rejecting partner request: " + request);
+
         // Get admin user ID from authentication (subject contains user ID)
         Long adminId = Long.parseLong(authentication.getName());
         User admin = userRepository.findById(adminId)
@@ -314,7 +318,9 @@ public class AdminController {
             response = partnerRegistrationService.approveRequest(
                     request.getRequestId(),
                     admin.getId(),
-                    request.getNotes()
+                    request.getNotes(),
+                    request.getPassword(),
+                    request.isEmailNotification()
             );
         } else if ("reject".equalsIgnoreCase(request.getAction())) {
             response = partnerRegistrationService.rejectRequest(

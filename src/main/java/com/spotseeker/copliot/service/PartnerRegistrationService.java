@@ -217,22 +217,24 @@ public class PartnerRegistrationService {
      * Admin: Approve registration request
      */
     @Transactional
-    public PartnerRegistrationResponseDto approveRequest(Long requestId, Long adminId, String notes) {
+    public PartnerRegistrationResponseDto approveRequest(Long requestId, Long adminId, String notes, String password, boolean emailNotification){
+
         PartnerRegistrationRequest request = registrationRequestRepository.findById(requestId)
                 .orElseThrow(() -> new ResourceNotFoundException("Registration request not found"));
+
+
 
         if (request.getStatus() != PartnerRegistrationRequest.RequestStatus.PENDING_APPROVAL) {
             throw new BadRequestException("Request is not pending approval");
         }
 
-        // Generate random password
-        String generatedPassword = generateRandomPassword();
+
 
         // Create User
         User user = new User();
         user.setEmail(request.getEmail());
         user.setMobile(request.getMobile());
-        user.setPassword(passwordEncoder.encode(generatedPassword));
+        user.setPassword(passwordEncoder.encode(password));
         user.setUserType(User.UserType.PARTNER);
         user.setStatus(User.UserStatus.APPROVED);
         user.setMobileVerified(true);
@@ -254,7 +256,9 @@ public class PartnerRegistrationService {
         registrationRequestRepository.save(request);
 
         // Send credentials via email
-        emailService.sendPartnerCredentials(request.getEmail(), generatedPassword);
+        if(emailNotification) {
+            emailService.sendPartnerCredentials(request.getEmail(), password);
+        }
 
         return PartnerRegistrationResponseDto.builder()
                 .requestId(request.getId())
@@ -305,14 +309,14 @@ public class PartnerRegistrationService {
         return String.format("%06d", random.nextInt(1000000));
     }
 
-    private String generateRandomPassword() {
-        //TODO: This feature is temporarily disabled as per request. Generating static password "password" for all partners.
+//    private String generateRandomPassword() {
+//        TODO: This feature is temporarily disabled as per request. Generating static password "password" for all partners.
 //        StringBuilder password = new StringBuilder(PASSWORD_LENGTH);
 //        for (int i = 0; i < PASSWORD_LENGTH; i++) {
 //            password.append(PASSWORD_CHARS.charAt(random.nextInt(PASSWORD_CHARS.length())));
 //        }
-        return "password";
-    }
+//        return "password";
+//    }
 
     public PartnerRegistrationStatusDto getRegistrationStatus(String email) {
         PartnerRegistrationRequest registrationRequest = registrationRequestRepository
