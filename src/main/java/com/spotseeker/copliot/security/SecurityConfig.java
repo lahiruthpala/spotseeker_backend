@@ -52,17 +52,10 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-
-        // ✅ Load allowed origin from environment variable or use production domain as fallback
-        String allowedOrigin = System.getenv("FRONTEND_URL");
-        if (allowedOrigin == null || allowedOrigin.isBlank()) {
-            allowedOrigin = "https://dev.d15bthzyofe2hf.amplifyapp.com/"; // Replace with your real domain
-        }
-
-        configuration.setAllowedOrigins(List.of(allowedOrigin));
+        configuration.setAllowedOriginPatterns(List.of("*"));
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("*"));
-        configuration.setAllowCredentials(true);
+        configuration.setAllowCredentials(false);  // Must be false with "*"
         configuration.setMaxAge(3600L);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
