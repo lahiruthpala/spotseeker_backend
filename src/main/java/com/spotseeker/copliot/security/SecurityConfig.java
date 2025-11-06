@@ -22,11 +22,11 @@ import java.util.List;
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
-    private final AccessControlFilter accessControlFilter;
+//    private final AccessControlFilter accessControlFilter;
 
-    public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter, AccessControlFilter accessControlFilter) {
+    public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
-        this.accessControlFilter = accessControlFilter;
+//        this.accessControlFilter = accessControlFilter;
     }
 
     @Bean
@@ -34,7 +34,7 @@ public class SecurityConfig {
         return new BCryptPasswordEncoder();
     }
 
-    @Bean
+    /*@Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
         configuration.setAllowedOrigins(List.of("http://localhost:3000"));
@@ -47,9 +47,8 @@ public class SecurityConfig {
         // Apply to all paths, not just "/"
         source.registerCorsConfiguration("/**", configuration);
         return source;
-    }
+    }*/
 
-    /*
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
@@ -69,7 +68,7 @@ public class SecurityConfig {
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);
         return source;
-    }*/
+    }
 
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
@@ -101,7 +100,6 @@ public class SecurityConfig {
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
-//                .addFilterAfter(accessControlFilter, JwtAuthenticationFilter.class);
 
         // For H2 Console
         http.headers(headers -> headers.frameOptions(frame -> frame.sameOrigin()));
