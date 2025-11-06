@@ -11,6 +11,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+
 @RestController
 @RequestMapping("/api/bank-details")
 @RequiredArgsConstructor
@@ -46,8 +48,15 @@ public class BankDetailsController {
     }
 
     @GetMapping
-    public ResponseEntity<BankDetailsDto> getBankDetailsByPartner(Authentication authentication) {
-        return bankDetailsRepository.findByPartnerId(Long.parseLong(authentication.getName()))
+    public ResponseEntity<List<BankDetailsDto>> getBankDetailsByPartner(Authentication authentication) {
+        Long partnerId = Long.parseLong(authentication.getName());
+        List<BankDetails> details = bankDetailsRepository.findByPartnerId(partnerId);
+
+        if (details.isEmpty()) {
+            return ResponseEntity.noContent().build();
+        }
+
+        List<BankDetailsDto> dtos = details.stream()
                 .map(b -> new BankDetailsDto(
                         b.getId(),
                         b.getBankName(),
@@ -56,8 +65,9 @@ public class BankDetailsController {
                         b.getAccountName(),
                         b.getBranch()
                 ))
-                .map(ResponseEntity::ok)
-                .orElse(ResponseEntity.noContent().build());
+                .toList();
+
+        return ResponseEntity.ok(dtos);
     }
 
     @DeleteMapping("/{id}")
