@@ -141,6 +141,9 @@ public class Event {
     @Column(name = "rejection_reason", columnDefinition = "TEXT")
     private String rejectionReason=null;
 
+    @Column(name = "rejected_fields", columnDefinition = "TEXT")
+    private String rejectedFields; // JSON array of field names that need to be resolved
+
     @PrePersist
     protected void onCreate() {
         createdAt = LocalDateTime.now();

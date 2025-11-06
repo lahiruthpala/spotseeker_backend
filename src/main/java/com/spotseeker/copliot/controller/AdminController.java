@@ -123,7 +123,14 @@ public class AdminController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int limit) {
 
-        Pageable pageable = PageRequest.of(page, limit);
+
+//        Pageable pageable = PageRequest.of(page, limit,
+//                Sort.by(Sort.Direction.DESC, "updatedAt"));
+//        Page<Partner> partners;
+
+
+
+        Pageable pageable = PageRequest.of(page, limit, Sort.by(Sort.Direction.DESC, "updatedAt"));
         Page<Event> events;
 
         if (status != null) {
@@ -143,13 +150,21 @@ public class AdminController {
 
     @PutMapping("/events/{eventId}/review")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<Map<String, Object>> reviewEvent(
+    public ResponseEntity<EventApplicationStatusDto> reviewEvent(
             @PathVariable Long eventId,
-            @RequestBody EventFieldApprovalDto approvalDto,
+            @RequestBody EventApplicationReviewDto approvalDto,
             Authentication authentication) {
 
+        approvalDto.setEventId(eventId);
+
+
+
         Long adminId = Long.parseLong(authentication.getName());
-        Map<String, Object> result = eventService.reviewEvent(eventId, approvalDto, adminId);
+
+        System.out.println("Admin ID: " + adminId);
+        System.out.println("Approval Dto: " + approvalDto);
+
+        EventApplicationStatusDto result = eventService.reviewApplication( approvalDto, adminId);
         return ResponseEntity.ok(result);
     }
 
@@ -181,6 +196,9 @@ public class AdminController {
         response.put("message", "Event status updated successfully");
         return ResponseEntity.ok(response);
     }
+
+
+
 
     @GetMapping("/ticket-packages")
     @PreAuthorize("hasRole('ADMIN')")
@@ -366,6 +384,27 @@ public class AdminController {
         PartnerApplicationStatusDto result = partnerApplicationService.reviewApplication(reviewDto, adminId);
 
         return ResponseEntity.ok(result);
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+
     }
 
     /**
@@ -479,3 +518,5 @@ public class AdminController {
         return ResponseEntity.ok(response);
     }
 }
+
+
