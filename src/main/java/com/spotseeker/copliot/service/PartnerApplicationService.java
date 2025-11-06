@@ -1,5 +1,6 @@
 package com.spotseeker.copliot.service;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.spotseeker.copliot.dto.PartnerApplicationReviewDto;
@@ -17,6 +18,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -98,12 +100,28 @@ public class PartnerApplicationService {
                 String[] fields = objectMapper.readValue(partner.getRejectedFields(), String[].class);
                 rejectedFields = Arrays.asList(fields);
             } catch (JsonProcessingException e) {
-                // If parsing fails, return empty list
                 rejectedFields = new ArrayList<>();
             }
         }
 
-        return buildApplicationStatusDto(partner, rejectedFields);
+        // ✅ Convert the entire Partner object into a Map
+        Map<String, Object> partnerAgreement = objectMapper.convertValue(
+                partner,
+                new TypeReference<Map<String, Object>>() {}
+        );
+
+        // ✅ Return the DTO
+        return PartnerApplicationStatusDto.builder()
+                .partnerId(partner.getUser().getId())
+                .applicationStatus(partner.getApplicationStatus())
+                .adminNotes(partner.getAdminNotes())
+                .fieldsToResolve(rejectedFields)
+                .reviewedAt(partner.getReviewedAt())
+                .reviewedBy(partner.getReviewedBy())
+                .submittedAt(partner.getCreatedAt())
+                .lastUpdatedAt(partner.getUpdatedAt())
+                .partnerAgreement(partnerAgreement)
+                .build();
     }
 
     /**

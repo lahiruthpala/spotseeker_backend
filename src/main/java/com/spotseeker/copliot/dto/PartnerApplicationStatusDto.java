@@ -8,6 +8,7 @@ import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 /**
  * DTO for returning partner application status to partners
@@ -23,8 +24,9 @@ public class PartnerApplicationStatusDto {
     private List<String> fieldsToResolve;
     private LocalDateTime reviewedAt;
     private Long reviewedBy;
-    
-    // Additional information
     private LocalDateTime submittedAt;
     private LocalDateTime lastUpdatedAt;
+
+    // New field
+    private Map<String, Object> partnerAgreement;
 }
