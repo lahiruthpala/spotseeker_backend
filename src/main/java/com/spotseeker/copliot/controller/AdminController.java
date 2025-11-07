@@ -13,6 +13,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -23,6 +24,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.List;
@@ -80,7 +82,15 @@ public class AdminController {
             }
         } else {
             // Only show partners with COMPLETE onboarding step
-            partners = partnerRepository.findByOnboardingStep(Partner.OnboardingStep.COMPLETE, pageable);
+            // partners = partnerRepository.findByOnboardingStep(Partner.OnboardingStep.COMPLETE, pageable);
+            Page<Partner> completePartners = partnerRepository.findByOnboardingStep(Partner.OnboardingStep.COMPLETE, pageable);
+            Page<Partner> agreementPartners = partnerRepository.findByOnboardingStep(Partner.OnboardingStep.AGREEMENT, pageable);
+
+                // Combine results manually (simple merge)
+                List<Partner> allPartners = new ArrayList<>();
+                allPartners.addAll(completePartners.getContent());
+                allPartners.addAll(agreementPartners.getContent());
+                partners = new PageImpl<>(allPartners, pageable, completePartners.getTotalElements() + agreementPartners.getTotalElements());
         }
 
         Map<String, Object> response = new HashMap<>();
