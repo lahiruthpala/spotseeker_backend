@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -26,6 +27,8 @@ public class PartnerRegistrationService {
     private final PasswordEncoder passwordEncoder;
     private final EmailService emailService;
     private final SmsService smsService;
+    private final SpotSeekerApiService_user spotSeekerApiServiceUser;
+    private final HelperFunction helperFunction;
 
     private static final String PASSWORD_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*";
     private static final int PASSWORD_LENGTH = 12;
@@ -217,7 +220,7 @@ public class PartnerRegistrationService {
      * Admin: Approve registration request
      */
     @Transactional
-    public PartnerRegistrationResponseDto approveRequest(Long requestId, Long adminId, String notes, String password, boolean emailNotification){
+    public PartnerRegistrationResponseDto approveRequest(Long requestId, Long adminId, String notes, String password, String name, boolean emailNotification, String spotseekerToken){
 
         PartnerRegistrationRequest request = registrationRequestRepository.findById(requestId)
                 .orElseThrow(() -> new ResourceNotFoundException("Registration request not found"));
@@ -228,13 +231,16 @@ public class PartnerRegistrationService {
             throw new BadRequestException("Request is not pending approval");
         }
 
+        // Create
 
+        Map<String, Object> response = spotSeekerApiServiceUser.createUser(name, request.getEmail(),"Manager", password, spotseekerToken);
 
-        // Create User
         User user = new User();
+        user.setId(Long.parseLong(helperFunction.extractNestedString(response,"data","id").trim()));
         user.setEmail(request.getEmail());
         user.setMobile(request.getMobile());
         user.setPassword(passwordEncoder.encode(password));
+        user.setName(name);
         user.setUserType(User.UserType.PARTNER);
         user.setStatus(User.UserStatus.APPROVED);
         user.setMobileVerified(true);
@@ -301,15 +307,6 @@ public class PartnerRegistrationService {
     private String generateOtpCode() {
         return String.format("%06d", random.nextInt(1000000));
     }
-
-//    private String generateRandomPassword() {
-//        TODO: This feature is temporarily disabled as per request. Generating static password "password" for all partners.
-//        StringBuilder password = new StringBuilder(PASSWORD_LENGTH);
-//        for (int i = 0; i < PASSWORD_LENGTH; i++) {
-//            password.append(PASSWORD_CHARS.charAt(random.nextInt(PASSWORD_CHARS.length())));
-//        }
-//        return "password";
-//    }
 
     public PartnerRegistrationStatusDto getRegistrationStatus(String email) {
         PartnerRegistrationRequest registrationRequest = registrationRequestRepository

@@ -13,6 +13,7 @@ public class LoginResponseDto {
 
     private String accessToken;
     private String refreshToken;
+    private String spotseekerToken;
     private UserDto user;
 
     @Data

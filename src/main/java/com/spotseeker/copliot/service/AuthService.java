@@ -11,13 +11,18 @@ import com.spotseeker.copliot.repository.PartnerRepository;
 import com.spotseeker.copliot.repository.UserRepository;
 import com.spotseeker.copliot.security.JwtTokenProvider;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AuthService {
@@ -29,6 +34,8 @@ public class AuthService {
     private final RefreshTokenService refreshTokenService;
     private final OtpService otpService;
     private final CoordinatorRepository coordinatorRepository;
+    private final SpotSeekerApiService_user spotSeekerApiServiceUser;
+    private final HelperFunction helperFunction;
 
     @Transactional
     public LoginResponseDto register(RegisterRequestDto request) {
@@ -74,21 +81,94 @@ public class AuthService {
     }
 
     public LoginResponseDto login(LoginRequestDto request) {
-        User user = userRepository.findByEmail(request.getEmail())
-                .orElseThrow(() -> new BadCredentialsException("Invalid credentials"));
+        log.info("=== LOGIN ATTEMPT START ===");
+        log.info("Email: {}", request.getEmail());
 
-        //TODO: removing password for oauth users. changing to static pwd. check PartnerRegistrationService line 308
-        if (!(passwordEncoder.matches("password", user.getPassword())||passwordEncoder.matches(request.getPassword(), user.getPassword()))) {
+        // Step 1: Call external API
+        Map<String, Object> login_response = spotSeekerApiServiceUser.userLogin(request.getEmail(), request.getPassword());
+        log.debug("Raw API response: {}", login_response);
+
+        // Extract and log API code
+        String apiCode = helperFunction.extractString(login_response, "code");
+        log.info("API response code: {}", apiCode);
+
+        if (!Objects.equals(apiCode, "200")) {
+            log.warn("API login failed. Code: {}, Response: {}", apiCode, login_response);
             throw new BadCredentialsException("Invalid credentials");
         }
 
+        log.info("API login successful. Proceeding to user sync.");
+
+        // Step 2: Find or create user
+        Optional<User> userOptional = userRepository.findByEmail(request.getEmail());
+        User user;
+
+        if (userOptional.isPresent()) {
+            user = userOptional.get();
+            log.info("User found in DB. ID: {}, Email: {}", user.getId(), user.getEmail());
+        } else {
+            log.info("User not in DB. Creating new user from API response.");
+
+            String idStr = helperFunction.extractNestedString(login_response, "data", "id");
+            String email = helperFunction.extractNestedString(login_response, "data", "email");
+            String phone = Optional.ofNullable(helperFunction.extractNestedString(login_response, "data", "phone_no"))
+                    .map(String::trim)
+                    .filter(s -> !s.isEmpty())
+                    .orElseGet(() -> String.valueOf(1000000000L + new java.util.Random().nextLong(9000000000L)));
+            String name = helperFunction.extractNestedString(login_response, "data", "name");
+            String userTypeStr = helperFunction.extractNestedString(login_response, "data", "role");
+
+            log.debug("Extracted from API -> id: {}, email: {}, phone: {}, name: {}, type: {}",
+                    idStr, email, phone, name, userTypeStr);
+
+            if (idStr == null || email == null) {
+                log.error("Missing required fields in API response: id={}, email={}", idStr, email);
+                throw new IllegalStateException("Invalid API response: missing user data");
+            }
+
+            user = new User();
+            user.setId(Long.parseLong(idStr.trim()));
+            user.setEmail(email);
+            user.setMobile(phone);
+            user.setPassword(passwordEncoder.encode(request.getPassword()));
+            user.setName(name);
+            user.setUserType(helperFunction.userTypeFromString(userTypeStr));
+            user.setStatus(User.UserStatus.APPROVED);
+            user.setMobileVerified(true);
+            user.setProfileComplete(false);
+
+            user = userRepository.save(user);
+            log.info("New user saved. ID: {}", user.getId());
+
+            // Create Partner
+            Partner partner = new Partner();
+            partner.setUser(user);
+            partner.setBusinessEmail(email);
+            partner.setOrganizerMobile(phone);
+            partnerRepository.save(partner);
+            log.info("Partner profile created for user ID: {}", user.getId());
+        }
+
+        // Step 3: Password check
+        boolean passwordMatches = passwordEncoder.matches(request.getPassword(), user.getPassword());
+        log.info("Password match check: {}", passwordMatches ? "SUCCESS" : "FAILED");
+
+        if (!passwordMatches) {
+            log.warn("Password mismatch for user: {}", user.getEmail());
+            throw new BadCredentialsException("Invalid credentials");
+        }
+
+        // Step 4: Generate tokens
         String accessToken = jwtTokenProvider.generateToken(user.getId(), user.getEmail(), user.getUserType().name());
         RefreshToken refreshToken = refreshTokenService.createRefreshToken(user);
 
-        // Create the response immediately
+        log.info("Tokens generated. Access token issued for user ID: {}", user.getId());
+
+        // Step 5: Build response
         LoginResponseDto response = LoginResponseDto.builder()
                 .accessToken(accessToken)
                 .refreshToken(refreshToken.getToken())
+                .spotseekerToken(helperFunction.extractNestedString(login_response, "data", "token"))
                 .user(LoginResponseDto.UserDto.builder()
                         .id(user.getId().toString())
                         .email(user.getEmail())
@@ -100,12 +180,15 @@ public class AuthService {
                         .build())
                 .build();
 
-        // Update loggedInBefore asynchronously
+        // Step 6: Async update
+        final User finalUser = user; // for lambda
         CompletableFuture.runAsync(() -> {
-            user.setLoggedInBefore(true);
-            userRepository.save(user);
+            log.debug("Async: Updating loggedInBefore for user ID: {}", finalUser.getId());
+            finalUser.setLoggedInBefore(true);
+            userRepository.save(finalUser);
         });
 
+        log.info("=== LOGIN SUCCESSFUL ===");
         return response;
     }
 

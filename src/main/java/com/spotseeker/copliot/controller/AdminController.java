@@ -11,6 +11,7 @@ import com.spotseeker.copliot.service.EventService;
 import com.spotseeker.copliot.service.S3FileService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -30,6 +31,7 @@ import java.util.Map;
 import java.util.List;
 import java.util.stream.Collectors;
 
+@Slf4j
 @RestController
 @RequestMapping("/api/admin")
 @RequiredArgsConstructor
@@ -340,8 +342,6 @@ public class AdminController {
             return ResponseEntity.status(403).build();
         }
 
-
-
         // Get admin user ID from authentication (subject contains user ID)
         Long adminId = Long.parseLong(authentication.getName());
         User admin = userRepository.findById(adminId)
@@ -355,8 +355,11 @@ public class AdminController {
                     admin.getId(),
                     request.getNotes(),
                     request.getPassword(),
-                    request.isEmailNotification()
+                    request.getName(),
+                    request.isEmailNotification(),
+                    spotseekerToken
             );
+
         } else if ("reject".equalsIgnoreCase(request.getAction())) {
             response = partnerRegistrationService.rejectRequest(
                     request.getRequestId(),

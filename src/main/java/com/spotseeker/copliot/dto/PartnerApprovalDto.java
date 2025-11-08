@@ -22,6 +22,8 @@ public class PartnerApprovalDto {
 
     private String password;
 
+    private String Name;
+
     private boolean emailNotification;
 
     private boolean whatsAppNotification;

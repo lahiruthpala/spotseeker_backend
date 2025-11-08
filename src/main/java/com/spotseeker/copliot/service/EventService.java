@@ -15,6 +15,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.spotseeker.copliot.service.HelperFunction;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -34,6 +35,7 @@ public class EventService {
     private final SpotSeekerApiService spotSeekerApiService;
     private final ObjectMapper objectMapper;
     private final WithdrawalRepository withdrawalRepository;
+    private final HelperFunction helperFunction;
 
     @Value("${spotseeker.api.token}")
     private String apiToken;
@@ -80,7 +82,7 @@ public class EventService {
         log.info("Received {} events from external API for managerToken {}", rawEvents.size(), managerToken);
 
         // *** NEW: dump the whole payload once ***
-        logFullPayload(rawEvents, managerToken);
+        helperFunction.logFullPayload(rawEvents, managerToken);
 
         // 2. Resolve Partner
         Partner partner = partnerRepository.findByUserId(userId)
@@ -93,8 +95,8 @@ public class EventService {
                 // ---------------------------------------------------------
                 // 3.1 Identify the event
                 // ---------------------------------------------------------
-                String externalEventId = extractString(raw, "id");          // logs
-                String externalUid = extractString(raw, "uid");         // logs
+                String externalEventId = helperFunction.extractString(raw, "id");          // logs
+                String externalUid = helperFunction.extractString(raw, "uid");         // logs
 
                 if (externalEventId == null && externalUid == null) {
                     log.warn("Event without id/uid – skipping: {}", raw.get("name"));
@@ -132,42 +134,42 @@ public class EventService {
                 event.setExternalEventId(externalEventId);
                 event.setUid(externalUid);
 
-                event.setName(extractString(raw, "name"));
-                event.setOrganizer(extractString(raw, "organizer"));
-                event.setManager(extractNestedString(raw, "manager", "name"));
-                event.setVenueId(extractNestedString(raw, "venue", "id"));
-                event.setStartDate(extractString(raw, "start_date"));
-                event.setEndDate(extractString(raw, "end_date"));
-                event.setType(extractString(raw, "type"));
-                event.setSubType(extractString(raw, "sub_type"));
-                event.setBannerImg(extractString(raw, "banner_img"));
-                event.setThumbnailImg(extractString(raw, "thumbnail_img"));
-                event.setTrailerUrl(extractString(raw, "trailer_url"));
-                event.setCurrency(extractString(raw, "currency"));
-                event.setHandlingCost(extractString(raw, "handling_cost"));
-                event.setMessage(extractString(raw, "message"));
-                event.setAnalyticsIds(extractString(raw, "analytics_ids"));
+                event.setName(helperFunction.extractString(raw, "name"));
+                event.setOrganizer(helperFunction.extractString(raw, "organizer"));
+                event.setManager(helperFunction.extractNestedString(raw, "manager", "name"));
+                event.setVenueId(helperFunction.extractNestedString(raw, "venue", "id"));
+                event.setStartDate(helperFunction.extractString(raw, "start_date"));
+                event.setEndDate(helperFunction.extractString(raw, "end_date"));
+                event.setType(helperFunction.extractString(raw, "type"));
+                event.setSubType(helperFunction.extractString(raw, "sub_type"));
+                event.setBannerImg(helperFunction.extractString(raw, "banner_img"));
+                event.setThumbnailImg(helperFunction.extractString(raw, "thumbnail_img"));
+                event.setTrailerUrl(helperFunction.extractString(raw, "trailer_url"));
+                event.setCurrency(helperFunction.extractString(raw, "currency"));
+                event.setHandlingCost(helperFunction.extractString(raw, "handling_cost"));
+                event.setMessage(helperFunction.extractString(raw, "message"));
+                event.setAnalyticsIds(helperFunction.extractString(raw, "analytics_ids"));
 
                 // Booleans
-                event.setFeatured(extractBoolean(raw, "featured"));
-                event.setFreeSeating(extractBoolean(raw, "free_seating"));
-                event.setHandlingCostPerc(extractBoolean(raw, "handling_cost_perc"));
-                event.setInvitationFeature(extractBoolean(raw, "invitation_feature"));
-                event.setAddonsFeature(extractBoolean(raw, "addons_feature"));
+                event.setFeatured(helperFunction.extractBoolean(raw, "featured"));
+                event.setFreeSeating(helperFunction.extractBoolean(raw, "free_seating"));
+                event.setHandlingCostPerc(helperFunction.extractBoolean(raw, "handling_cost_perc"));
+                event.setInvitationFeature(helperFunction.extractBoolean(raw, "invitation_feature"));
+                event.setAddonsFeature(helperFunction.extractBoolean(raw, "addons_feature"));
 
                 // Description JSON
-                String descJson = extractString(raw, "description");
+                String descJson = helperFunction.extractString(raw, "description");
                 if (descJson != null) {
                     event.setDescription(descJson);
                     event.setJsonDesc(descJson);
                 }
 
                 // Invitation count
-                String invCount = extractString(raw, "invitation_count");
+                String invCount = helperFunction.extractString(raw, "invitation_count");
                 event.setInvitationCount(invCount != null ? invCount : "0");
 
                 // Status mapping
-                String externalStatus = extractString(raw, "status");
+                String externalStatus = helperFunction.extractString(raw, "status");
                 if (externalStatus != null) {
                     String localStatus = mapExternalStatusToLocal(externalStatus);
                     if (localStatus != null) {
@@ -206,63 +208,6 @@ public class EventService {
 
         log.info("Import finished – created={}, updated={}, skipped={}", created, updated, skipped);
         return response;
-    }
-
-    /* -------------------------------------------------------------------------
-       Helper extractors – keep them inside EventService
-       ------------------------------------------------------------------------- */
-    /* 1. Print the whole raw payload once (before the loop) */
-    private void logFullPayload(List<Map<String, Object>> rawEvents, String managerToken) {
-        log.info("=== START OF RAW PAYLOAD (managerToken={}) ===", managerToken);
-        for (int i = 0; i < rawEvents.size(); i++) {
-            log.info("--- Event #{} ---", i + 1);
-            log.info("{}", rawEvents.get(i));   // SLF4J will call toString() safely
-        }
-        log.info("=== END OF RAW PAYLOAD ===");
-    }
-
-    private String extractString(Map<String, Object> map, String key) {
-        Object v = map.get(key);
-        if (v == null) {
-//            log.info("extractString | key='{}' | value=NULL", key);
-            return null;
-        }
-//        log.info("extractString | key='{}' | value={} | type={}",key, v, v.getClass().getSimpleName());
-        return v instanceof String ? (String) v : String.valueOf(v);
-    }
-
-    private Boolean extractBoolean(Map<String, Object> map, String key) {
-        Object v = map.get(key);
-        if (v == null) {
-//            log.info("extractBoolean | key='{}' | value=NULL", key);
-            return null;
-        }
-//        log.info("extractBoolean | key='{}' | value={} | type={}",
-//                key, v, v.getClass().getSimpleName());
-        if (v instanceof Boolean) return (Boolean) v;
-        if (v instanceof String) return Boolean.parseBoolean((String) v);
-        if (v instanceof Number) return ((Number) v).intValue() != 0;
-        return null;
-    }
-
-    private String extractNestedString(Map<String, Object> map, String parentKey, String childKey) {
-        Object parent = map.get(parentKey);
-        if (parent == null) {
-            log.info("extractNestedString | parentKey='{}' | parent=NULL", parentKey);
-            return null;
-        }
-        if (!(parent instanceof Map<?, ?> parentMap)) {
-            log.info("extractNestedString | parentKey='{}' | not a Map, type={}", parentKey, parent.getClass().getSimpleName());
-            return null;
-        }
-        Object child = parentMap.get(childKey);
-        if (child == null) {
-            log.info("extractNestedString | childKey='{}' | child=NULL", childKey);
-            return null;
-        }
-        log.info("extractNestedString | childKey='{}' | child={} | type={}",
-                childKey, child, child.getClass().getSimpleName());
-        return String.valueOf(child);
     }
 
     /**
