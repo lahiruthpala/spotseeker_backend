@@ -8,6 +8,7 @@ import com.spotseeker.copliot.model.*;
 import com.spotseeker.copliot.repository.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -17,10 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
@@ -34,6 +32,10 @@ public class EventService {
     private final S3FileService s3FileService;
     private final SpotSeekerApiService spotSeekerApiService;
     private final ObjectMapper objectMapper;
+    private final WithdrawalRepository withdrawalRepository;
+
+    @Value("${spotseeker.api.token}")
+    private String apiToken;
 
     /**
      * Get events for a partner (using external API structure)
@@ -62,6 +64,203 @@ public class EventService {
         response.put("limit", limit != null ? limit : 10);
         
         return response;
+    }
+
+    /**
+     * Pulls events from the external SpotSeeker API using the manager token,
+     * creates / updates ONLY the local Event records (no ticket packages),
+     * and returns the same payload that the original method returned.
+     */
+    @Transactional
+    public Map<String, Object> getEventsByManagerTokenFromExternalApi(String managerToken, Long userId) {
+
+        // 1. Pull raw events
+        List<Map<String, Object>> rawEvents = spotSeekerApiService.getEventByManagerToken(managerToken);
+        log.info("Received {} events from external API for managerToken {}", rawEvents.size(), managerToken);
+
+        // *** NEW: dump the whole payload once ***
+        logFullPayload(rawEvents, managerToken);
+
+        // 2. Resolve Partner
+        Partner partner = partnerRepository.findByUserId(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Partner not found for userId " + userId));
+
+        int created = 0, updated = 0, skipped = 0;
+
+        for (Map<String, Object> raw : rawEvents) {
+            try {
+                // ---------------------------------------------------------
+                // 3.1 Identify the event
+                // ---------------------------------------------------------
+                String externalEventId = extractString(raw, "id");          // logs
+                String externalUid     = extractString(raw, "uid");         // logs
+
+                if (externalEventId == null && externalUid == null) {
+                    log.warn("Event without id/uid – skipping: {}", raw.get("name"));
+                    skipped++;
+                    continue;
+                }
+
+                // ---------------------------------------------------------
+                // 3.2 Existing event lookup
+                // ---------------------------------------------------------
+                Event event;
+                boolean isNew;
+                Optional<Event> optEvent = Optional.empty();
+
+                if (externalEventId != null) {
+                    optEvent = eventRepository.findByExternalEventId(externalEventId);
+                }
+
+                if (optEvent.isPresent()) {
+                    event = optEvent.get();
+                    isNew = false;
+                    updated++;
+                    log.debug("Updating existing event externalId={}", externalEventId);
+                } else {
+                    event = new Event();
+                    isNew = true;
+                    created++;
+                    log.debug("Creating new event externalId={}", externalEventId);
+                }
+
+                // ---------------------------------------------------------
+                // 3.3 Map fields – every call now logs key/value
+                // ---------------------------------------------------------
+                event.setPartner(partner);
+                event.setExternalEventId(externalEventId);
+                event.setUid(externalUid);
+
+                event.setName          (extractString(raw, "name"));
+                event.setOrganizer     (extractString(raw, "organizer"));
+                event.setManager       (extractNestedString(raw, "manager", "name"));
+                event.setVenueId       (extractNestedString(raw, "venue", "id"));
+                event.setStartDate     (extractString(raw, "start_date"));
+                event.setEndDate       (extractString(raw, "end_date"));
+                event.setType          (extractString(raw, "type"));
+                event.setSubType       (extractString(raw, "sub_type"));
+                event.setBannerImg     (extractString(raw, "banner_img"));
+                event.setThumbnailImg  (extractString(raw, "thumbnail_img"));
+                event.setTrailerUrl    (extractString(raw, "trailer_url"));
+                event.setCurrency      (extractString(raw, "currency"));
+                event.setHandlingCost  (extractString(raw, "handling_cost"));
+                event.setMessage       (extractString(raw, "message"));
+                event.setAnalyticsIds (extractString(raw, "analytics_ids"));
+
+                // Booleans
+                event.setFeatured          (extractBoolean(raw, "featured"));
+                event.setFreeSeating       (extractBoolean(raw, "free_seating"));
+                event.setHandlingCostPerc  (extractBoolean(raw, "handling_cost_perc"));
+                event.setInvitationFeature (extractBoolean(raw, "invitation_feature"));
+                event.setAddonsFeature     (extractBoolean(raw, "addons_feature"));
+
+                // Description JSON
+                String descJson = extractString(raw, "description");
+                if (descJson != null) {
+                    event.setDescription(descJson);
+                    event.setJsonDesc(descJson);
+                }
+
+                // Invitation count
+                String invCount = extractString(raw, "invitation_count");
+                event.setInvitationCount(invCount != null ? invCount : "0");
+
+                // Status mapping
+                String externalStatus = extractString(raw, "status");
+                if (externalStatus != null) {
+                    String localStatus = mapExternalStatusToLocal(externalStatus);
+                    if (localStatus != null) {
+                        event.setStatus(localStatus);
+                    }
+                }
+
+                // ---------------------------------------------------------
+                // 3.4 Persist
+                // ---------------------------------------------------------
+                event = eventRepository.save(event);
+                log.info("{} event {} (externalId={})",
+                        isNew ? "Created" : "Updated",
+                        event.getId(),
+                        externalEventId != null ? externalEventId : externalUid);
+
+            } catch (Exception e) {
+                // *** SAFE LOGGING – only the identifier fields ***
+                String summary = String.format("id=%s, uid=%s, name=%s",
+                        raw.get("id"), raw.get("uid"), raw.get("name"));
+                log.error("Failed to import event: {}", summary, e);
+            }
+        }
+
+        // ---------------------------------------------------------
+        // 4. Response
+        // ---------------------------------------------------------
+        Map<String, Object> response = new HashMap<>();
+        response.put("data", rawEvents);
+        response.put("total", rawEvents.size());
+        response.put("import_summary", Map.of(
+                "created", created,
+                "updated", updated,
+                "skipped", skipped
+        ));
+
+        log.info("Import finished – created={}, updated={}, skipped={}", created, updated, skipped);
+        return response;
+    }
+    /* -------------------------------------------------------------------------
+       Helper extractors – keep them inside EventService
+       ------------------------------------------------------------------------- */
+    /* 1. Print the whole raw payload once (before the loop) */
+    private void logFullPayload(List<Map<String, Object>> rawEvents, String managerToken) {
+        log.info("=== START OF RAW PAYLOAD (managerToken={}) ===", managerToken);
+        for (int i = 0; i < rawEvents.size(); i++) {
+            log.info("--- Event #{} ---", i + 1);
+            log.info("{}", rawEvents.get(i));   // SLF4J will call toString() safely
+        }
+        log.info("=== END OF RAW PAYLOAD ===");
+    }
+
+    private String extractString(Map<String, Object> map, String key) {
+        Object v = map.get(key);
+        if (v == null) {
+//            log.info("extractString | key='{}' | value=NULL", key);
+            return null;
+        }
+//        log.info("extractString | key='{}' | value={} | type={}",key, v, v.getClass().getSimpleName());
+        return v instanceof String ? (String) v : String.valueOf(v);
+    }
+
+    private Boolean extractBoolean(Map<String, Object> map, String key) {
+        Object v = map.get(key);
+        if (v == null) {
+//            log.info("extractBoolean | key='{}' | value=NULL", key);
+            return null;
+        }
+//        log.info("extractBoolean | key='{}' | value={} | type={}",
+//                key, v, v.getClass().getSimpleName());
+        if (v instanceof Boolean) return (Boolean) v;
+        if (v instanceof String) return Boolean.parseBoolean((String) v);
+        if (v instanceof Number) return ((Number) v).intValue() != 0;
+        return null;
+    }
+
+    private String extractNestedString(Map<String, Object> map, String parentKey, String childKey) {
+        Object parent = map.get(parentKey);
+        if (parent == null) {
+            log.info("extractNestedString | parentKey='{}' | parent=NULL", parentKey);
+            return null;
+        }
+        if (!(parent instanceof Map<?, ?> parentMap)) {
+            log.info("extractNestedString | parentKey='{}' | not a Map, type={}", parentKey, parent.getClass().getSimpleName());
+            return null;
+        }
+        Object child = parentMap.get(childKey);
+        if (child == null) {
+            log.info("extractNestedString | childKey='{}' | child=NULL", childKey);
+            return null;
+        }
+        log.info("extractNestedString | childKey='{}' | child={} | type={}",
+                childKey, child, child.getClass().getSimpleName());
+        return String.valueOf(child);
     }
 
     /**
@@ -104,7 +303,7 @@ public class EventService {
      * Update event - merges changes with existing data
      */
     @Transactional
-    public Map<String, Object> updateEvent(Long userId, Long eventId, org.springframework.web.multipart.MultipartHttpServletRequest request) {
+    public Map<String, Object> updateEvent(Long userId, Long eventId, org.springframework.web.multipart.MultipartHttpServletRequest request, String spotseekerToken) {
         Partner partner = partnerRepository.findByUserId(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Partner not found"));
 
@@ -113,7 +312,22 @@ public class EventService {
 
         // Parse parameters - only update if provided
         String name = request.getParameter("name");
-        String description = request.getParameter("description");
+        String description = """
+        {
+          "blocks": [
+            {
+              "key": "1sgva",
+              "text": "%s",
+              "type": "unstyled",
+              "depth": 0,
+              "inlineStyleRanges": [],
+              "entityRanges": [],
+              "data": {}
+            }
+          ],
+          "entityMap": {}
+        }
+        """.formatted(request.getParameter("description"));
         String organizer = request.getParameter("organizer");
         String manager = request.getParameter("manager");
         String startDate = request.getParameter("start_date");
@@ -261,7 +475,7 @@ public class EventService {
             try {
                 if (event.getExternalEventId() != null) {
                     // Update existing event in external API
-                    Map<String, Object> externalResponse = spotSeekerApiService.updateEventInExternalApi(event.getExternalEventId(), event);
+                    Map<String, Object> externalResponse = spotSeekerApiService.updateEventInExternalApi(event.getExternalEventId(), event, spotseekerToken);
                     log.info("Event updated in external API: {}", event.getExternalEventId());
                     
                     // Verify and update externalEventId if returned
@@ -309,7 +523,22 @@ public class EventService {
 
         // Parse all external API format parameters
         String name = request.getParameter("name");
-        String description = request.getParameter("description");
+        String description = """
+        {
+          "blocks": [
+            {
+              "key": "1sgva",
+              "text": "%s",
+              "type": "unstyled",
+              "depth": 0,
+              "inlineStyleRanges": [],
+              "entityRanges": [],
+              "data": {}
+            }
+          ],
+          "entityMap": {}
+        }
+        """.formatted(request.getParameter("description"));
         String organizer = request.getParameter("organizer");
         String manager = request.getParameter("manager");
         String startDate = request.getParameter("start_date");
@@ -516,7 +745,7 @@ public class EventService {
             
             // Update the existing external event
             Map<String, Object> response = spotSeekerApiService.updateEventInExternalApi(
-                    event.getExternalEventId(), event);
+                    event.getExternalEventId(), event, apiToken);
             
             if (response != null) {
                 log.info("✅ Successfully updated external event {} for local event {}", event.getExternalEventId(), eventId);
@@ -896,6 +1125,22 @@ public class EventService {
     }
 
     /**
+     * Reject event
+     */
+    @Transactional
+    public void rejectEvent(Long eventId, String reason, Long adminId) {
+        Event event = eventRepository.findById(eventId)
+                .orElseThrow(() -> new ResourceNotFoundException("Event not found"));
+
+        event.setStatus("rejected");
+        event.setRejectionReason(reason);
+        event.setReviewedAt(LocalDateTime.now());
+        event.setReviewedBy(adminId);
+
+        eventRepository.save(event);
+    }
+
+    /**
      * Map Event entity to response map
      */
     private Map<String, Object> mapEventToResponse(Event event) {
@@ -931,5 +1176,45 @@ public class EventService {
         response.put("updated_at", event.getUpdatedAt());
         response.put("deleted_at", event.getDeletedAt());
         return response;
+    }
+
+    /*
+    //event status
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> getEventStatusById(Long eventId) {
+        Event event = eventRepository.findById(eventId)
+                .orElseThrow(() -> new ResourceNotFoundException("Event not found"));
+
+        Map<String, Object> result = new HashMap<>();
+        result.put("eventId", event.getId());
+        result.put("status", event.getStatus());
+        result.put("rejectionReason", event.getRejectionReason()); // may be null
+
+        return result;
+    }
+
+    /*
+    //event withdrawals
+     */
+    public List<Map<String, Object>> getWithdrawalsByEventId(Long eventId) {
+        List<Withdrawal> withdrawals = withdrawalRepository.findByEventId(eventId);
+
+        if (withdrawals.isEmpty()) {
+            return List.of();
+        }
+
+        return withdrawals.stream()
+                .map(w -> Map.<String, Object>of(
+                        "withdrawalId", w.getId(),
+                        "amount", w.getAmount(),
+                        "status", w.getStatus(),
+                        "note", w.getNote(),
+                        "receiptId", w.getReceiptId(),
+                        "receiptUrl", w.getReceiptUrl(),
+                        "createdAt", w.getCreatedAt(),
+                        "updatedAt", w.getUpdatedAt()
+                ))
+                .collect(Collectors.toList());
     }
 }

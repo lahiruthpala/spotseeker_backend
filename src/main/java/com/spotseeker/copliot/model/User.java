@@ -18,6 +18,9 @@ public class User {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "name")
+    private String name;
+
     @Column(nullable = false, unique = true)
     private String email;
 
@@ -27,7 +30,7 @@ public class User {
     @Column(nullable = false)
     private String password;
 
-    @Column(name = "user_type", nullable = false)
+    @Column(name = "user_type", nullable = false, length = 20)
     @Enumerated(EnumType.STRING)
     private UserType userType = UserType.PARTNER;
 
@@ -47,8 +50,11 @@ public class User {
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 
+    @Column(name = "logged_in_before")
+    private Boolean loggedInBefore = false;
+
     public enum UserType {
-        ADMIN, PARTNER
+        ADMIN, PARTNER, COORDINATOR
     }
 
     public enum UserStatus {

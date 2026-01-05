@@ -32,7 +32,7 @@ public class Partner {
     // Registration Fields (migrated from partner_registration_requests)
     @Column(name = "registration_status")
     @Enumerated(EnumType.STRING)
-    private RegistrationStatus registrationStatus = RegistrationStatus.EMAIL_SUBMITTED;
+    private RegistrationStatus registrationStatus = RegistrationStatus.PENDING_APPROVAL;
 
     @Column(name = "email_verified")
     private Boolean emailVerified = false;
@@ -54,6 +54,21 @@ public class Partner {
 
     @Column(name = "approved_at")
     private LocalDateTime approvedAt;
+
+    // Application Status
+    @Column(name = "application_status")
+    @Enumerated(EnumType.STRING)
+    private PartnerApplicationStatus applicationStatus = PartnerApplicationStatus.PENDING;
+
+    @Column(name = "reviewed_by")
+    private Long reviewedBy;
+
+    @Column(name = "reviewed_at")
+    private LocalDateTime reviewedAt;
+
+    // Field approval tracking (JSON stored as TEXT for rejected fields)
+    @Column(name = "rejected_fields", columnDefinition = "TEXT")
+    private String rejectedFields; // JSON array of field names that need to be resolved
 
     @Column(name = "registered_address", columnDefinition = "TEXT")
     private String registeredAddress;
@@ -136,12 +151,10 @@ public class Partner {
     }
 
     public enum RegistrationStatus {
-        EMAIL_SUBMITTED,
-        MOBILE_SUBMITTED,
-        OTP_VERIFIED,
         PENDING_APPROVAL,
         APPROVED,
-        REJECTED
+        REJECTED,
+        EMAIL_SUBMITTED
     }
 
     @PrePersist

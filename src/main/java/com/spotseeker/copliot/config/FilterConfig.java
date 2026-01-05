@@ -13,9 +13,10 @@ public class FilterConfig {
     }
 
     @Bean
-    public FilterRegistrationBean<RateLimitFilter> rateLimitFilterRegistration() {
+    public FilterRegistrationBean<RateLimitFilter> rateLimitFilterRegistration(RateLimitFilter rateLimitFilter) {
         FilterRegistrationBean<RateLimitFilter> registrationBean = new FilterRegistrationBean<>();
-        registrationBean.setFilter(rateLimitFilter());
+        // use the fully-initialized Spring-managed RateLimitFilter bean injected by the container
+        registrationBean.setFilter(rateLimitFilter);
         registrationBean.addUrlPatterns("/api/*");
         registrationBean.setOrder(1);
         return registrationBean;

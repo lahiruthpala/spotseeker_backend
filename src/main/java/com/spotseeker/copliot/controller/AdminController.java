@@ -1,22 +1,21 @@
 package com.spotseeker.copliot.controller;
 
-import com.spotseeker.copliot.dto.PartnerApprovalDto;
-import com.spotseeker.copliot.dto.PartnerRegistrationResponseDto;
-import com.spotseeker.copliot.model.Partner;
-import com.spotseeker.copliot.model.PartnerRegistrationRequest;
-import com.spotseeker.copliot.model.User;
-import com.spotseeker.copliot.model.Event;
-import com.spotseeker.copliot.model.TicketPackage;
+import com.spotseeker.copliot.dto.*;
+import com.spotseeker.copliot.exception.BadRequestException;
+import com.spotseeker.copliot.exception.ResourceNotFoundException;
+import com.spotseeker.copliot.model.*;
 import com.spotseeker.copliot.repository.PartnerRepository;
 import com.spotseeker.copliot.repository.UserRepository;
 import com.spotseeker.copliot.repository.EventRepository;
 import com.spotseeker.copliot.repository.TicketPackageRepository;
+import com.spotseeker.copliot.repository.WithdrawalRepository;
 import com.spotseeker.copliot.service.PartnerRegistrationService;
+import com.spotseeker.copliot.service.PartnerApplicationService;
 import com.spotseeker.copliot.service.EventService;
-import com.spotseeker.copliot.dto.EventDetailDto;
-import com.spotseeker.copliot.dto.EventFieldApprovalDto;
+import com.spotseeker.copliot.service.S3FileService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -24,9 +23,13 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.List;
+import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/admin")
@@ -37,26 +40,41 @@ public class AdminController {
     private final PartnerRepository partnerRepository;
     private final EventRepository eventRepository;
     private final TicketPackageRepository ticketPackageRepository;
+    private final WithdrawalRepository withdrawalRepository;
     private final PartnerRegistrationService partnerRegistrationService;
+    private final PartnerApplicationService partnerApplicationService;
     private final EventService eventService;
+    private final S3FileService s3FileService;
+
+    @Value("${spotseeker.api.token}")
+    private String apiToken;
+
 
     @GetMapping("/partners")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Map<String, Object>> getPartners(
             @RequestParam(required = false) String status,
+            @RequestParam(required = false) String applicationStatus,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int limit) {
 
         Pageable pageable = PageRequest.of(page, limit);
         Page<Partner> partners;
 
-        if (status != null) {
-            // try to interpret status as Partner.RegistrationStatus
+        // Filter by application status if provided
+        if (applicationStatus != null) {
+            try {
+                PartnerApplicationStatus appStatus = PartnerApplicationStatus.valueOf(applicationStatus.toUpperCase());
+                partners = partnerRepository.findByApplicationStatus(appStatus, pageable);
+            } catch (IllegalArgumentException ex) {
+                partners = Page.empty(pageable);
+            }
+        } else if (status != null) {
+            // Fallback to registration status for backward compatibility
             try {
                 Partner.RegistrationStatus regStatus = Partner.RegistrationStatus.valueOf(status.toUpperCase());
                 partners = partnerRepository.findByRegistrationStatus(regStatus, pageable);
             } catch (IllegalArgumentException ex) {
-                // fallback: return empty page if status not recognized
                 partners = Page.empty(pageable);
             }
         } else {
@@ -167,7 +185,6 @@ public class AdminController {
         Page<TicketPackage> packages;
 
         if (status != null) {
-            TicketPackage.TicketStatus ticketStatus = TicketPackage.TicketStatus.valueOf(status.toUpperCase());
             packages = ticketPackageRepository.findAll(pageable);
         } else {
             packages = ticketPackageRepository.findAll(pageable);
@@ -250,7 +267,12 @@ public class AdminController {
     public ResponseEntity<Map<String, Object>> getPartnerRequests(
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int limit) {
+            @RequestParam(defaultValue = "10") int limit,
+            @RequestHeader(value = "spotseekerToken", required = false) String spotseekerToken) {
+
+        if (spotseekerToken == null || !spotseekerToken.equals(apiToken)) {
+            return ResponseEntity.status(403).build();
+        }
 
         Pageable pageable = PageRequest.of(page, limit);
         Page<PartnerRegistrationRequest> requests;
@@ -274,7 +296,12 @@ public class AdminController {
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<PartnerRegistrationResponseDto> approvePartnerRequest(
             @Valid @RequestBody PartnerApprovalDto request,
-            Authentication authentication) {
+            Authentication authentication,
+            @RequestHeader(value = "spotseekerToken", required = false) String spotseekerToken) {
+
+        if (spotseekerToken == null || !spotseekerToken.equals(apiToken)) {
+            return ResponseEntity.status(403).build();
+        }
 
         // Get admin user ID from authentication (subject contains user ID)
         Long adminId = Long.parseLong(authentication.getName());
@@ -300,6 +327,138 @@ public class AdminController {
             throw new RuntimeException("Invalid action. Must be 'approve' or 'reject'");
         }
 
+        return ResponseEntity.ok(response);
+    }
+
+    /**
+     * Review a partner application
+     * Admin can approve or reject specific fields
+     * If any field is rejected, the application status becomes REJECTED
+     */
+    @PostMapping("/partners/{partnerId}/review")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<PartnerApplicationStatusDto> reviewPartnerApplication(
+            @PathVariable Long partnerId,
+            @Valid @RequestBody PartnerApplicationReviewDto reviewDto,
+            Authentication authentication) {
+
+        // Ensure the partnerId in path matches the one in request body
+        reviewDto.setPartnerId(partnerId);
+
+        Long adminId = Long.parseLong(authentication.getName());
+        PartnerApplicationStatusDto result = partnerApplicationService.reviewApplication(reviewDto, adminId);
+
+        return ResponseEntity.ok(result);
+    }
+
+    /**
+     * Get partner application status (Admin view)
+     */
+    @GetMapping("/partners/{partnerId}/application-status")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<PartnerApplicationStatusDto> getPartnerApplicationStatus(
+            @PathVariable Long partnerId) {
+
+        Partner partner = partnerRepository.findById(partnerId)
+                .orElseThrow(() -> new RuntimeException("Partner not found"));
+
+        PartnerApplicationStatusDto status = partnerApplicationService.getApplicationStatus(partner.getUser().getId());
+        return ResponseEntity.ok(status);
+    }
+
+    @GetMapping("/get-withdrawal-requests")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Map<String, Object>> getWithdrawalRequests(
+            @RequestParam(required = false) String status, // kept for backward compatibility, but ignored
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int limit,
+            @RequestHeader(value = "spotseekerToken", required = false) String spotseekerToken) {
+
+        if (spotseekerToken == null || !spotseekerToken.equals(apiToken)) {
+            return ResponseEntity.status(403).build();
+        }
+
+        Pageable pageable = PageRequest.of(page, limit);
+        Page<Withdrawal> withdrawalsPage = withdrawalRepository.findAll(pageable);
+
+        List<Withdrawal> withdrawalsList = withdrawalsPage.getContent();
+        long total = withdrawalsPage.getTotalElements();
+
+        Map<String, Object> response = new HashMap<>();
+        response.put("withdrawals", withdrawalsList);
+        response.put("total", total);
+        response.put("page", page);
+        response.put("limit", limit);
+
+        return ResponseEntity.ok(response);
+    }
+
+    @PutMapping("/withdrawals/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Map<String, Object>> updateWithdrawalStatus(
+            @PathVariable Long id,
+            @RequestParam(required = false) String note,
+            @RequestParam(required = false) String receiptId,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) MultipartFile file,
+            @RequestHeader(value = "spotseekerToken", required = false) String spotseekerToken
+    ) {
+        // Security token check
+        if (spotseekerToken == null || !spotseekerToken.equals(apiToken)) {
+            return ResponseEntity.status(403).build();
+        }
+
+        Withdrawal withdrawal = withdrawalRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Withdrawal not found"));
+
+        // Update note, receiptId, status
+        if (note != null) withdrawal.setNote(note);
+        if (receiptId != null) withdrawal.setReceiptId(receiptId);
+        if (status != null) withdrawal.setStatus(Withdrawal.WithdrawalStatus.valueOf(status));
+
+        // Handle optional receipt upload
+        if (file != null && !file.isEmpty()) {
+            FileUploadResponseDto uploadResponse = s3FileService.uploadFile(
+                    file,
+                    FileUpload.FileType.DOCUMENT,
+                    FileUpload.FilePurpose.AGREEMENT_SIGNATURE, // or a new purpose like WITHDRAWAL_RECEIPT
+                    0L // You can pass the admin userId here if available
+            );
+            withdrawal.setReceiptUrl(uploadResponse.getUrl());
+        }
+
+        withdrawal.setUpdatedAt(LocalDateTime.now());
+        withdrawalRepository.save(withdrawal);
+
+        Map<String, Object> response = new HashMap<>();
+        response.put("message", "Withdrawal updated successfully");
+        response.put("withdrawalId", withdrawal.getId());
+        response.put("status", withdrawal.getStatus());
+        response.put("note", withdrawal.getNote());
+        response.put("receiptId", withdrawal.getReceiptId());
+        response.put("receiptUrl", withdrawal.getReceiptUrl());
+
+        return ResponseEntity.ok(response);
+    }
+
+    @PutMapping("/events/{eventId}/reject")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Map<String, String>> rejectEvent(
+            @PathVariable Long eventId,
+            @RequestBody RejectEventRequestDto request) {
+
+        if (request.getReason() == null || request.getReason().trim().isEmpty()) {
+            throw new BadRequestException("Rejection reason is required");
+        }
+
+        if (request.getAdminId() == null) {
+            throw new BadRequestException("Admin ID is required");
+        }
+
+        eventService.rejectEvent(eventId, request.getReason(), request.getAdminId());
+
+        Map<String, String> response = new HashMap<>();
+        response.put("message", "Event rejected successfully");
         return ResponseEntity.ok(response);
     }
 }
